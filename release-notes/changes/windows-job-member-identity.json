@@ -5,7 +5,7 @@
       "kind": "fix",
       "area": "tasks",
       "title": "Stopping a Windows run leaves unrelated programs alone",
-      "body": "If Windows reuses a process number, Infinitary now checks that the program still belongs to the job before stopping it or sharing read access to the job.",
+      "body": "Stopping a run on Windows could rarely close an unrelated program. Infinitary now checks which programs belong to the run before stopping them.",
       "noPicture": "Nothing on screen changes; Windows verifies the program in the background.",
       "provenance": { "origin": "change" }
     }
