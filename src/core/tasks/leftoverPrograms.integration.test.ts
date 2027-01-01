@@ -11,7 +11,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { englishOf, type Said } from "@shared/i18n/said";
 import { LEFTOVERS_DATA_KEY, leftoversOf } from "@shared/leftoverPrograms";
@@ -80,15 +80,15 @@ async function running(pid: number): Promise<boolean> {
  * gives it a process group of its own, as a heavy run's is.
  */
 async function detached(
-  holds: Release[],
+  holds: Holder[],
   cwd: string,
   pidFile: string,
   options: { ownGroup?: boolean; redirect?: string; held?: Release } = {},
 ): Promise<{ pid: number; release: string }> {
   const held = options.held ?? fixtureRelease(300_000);
-  holds.push(held);
-  const wait = `process.title = 'sleep'; ${held.wait}`;
-  const script = `exec ${shellWord(sleepProgram())} -e ${shellWord(wait)} ${options.redirect ?? ""}`;
+  const stderr = recordHolder(holds, held, pidFile);
+  const wait = `${recordExit} process.title = 'sleep'; ${held.wait}`;
+  const script = `exec ${shellWord(sleepProgram())} -e ${shellWord(wait)} </dev/null >/dev/null 2>>${shellWord(stderr)} ${options.redirect ?? ""}`;
   if (options.ownGroup) {
     // `set -m` gives no group of its own where the shell has no terminal
     // (dash on Linux ignores it), so a short-lived Node starts the program
@@ -96,7 +96,7 @@ async function detached(
     const starter = `const c = require("node:child_process").spawn("/bin/sh", ["-c", process.argv[1]], { detached: true, stdio: "ignore" }); require("node:fs").writeFileSync(process.argv[2], String(c.pid)); c.unref();`;
     await exec(process.execPath, ["-e", starter, script, pidFile], { cwd, timeout: 2_000 });
   } else {
-    const start = `(${script} </dev/null >/dev/null 2>&1 & echo $! > "$1")`;
+    const start = `(${script} & echo $! > "$1")`;
     await exec("/bin/sh", ["-c", start, "sh", pidFile], { cwd, timeout: 2_000 });
   }
   const pid = Number(readFileSync(pidFile, "utf8").trim());
@@ -110,6 +110,29 @@ async function detached(
 }
 
 type Release = ReturnType<typeof fixtureRelease>;
+type Holder = { release: Release["release"]; stderr: string };
+
+const recordExit = `process.on("exit", (code) => require("node:fs").writeSync(2, "fixture exit code: " + code + "\\n"));`;
+
+function recordHolder(holds: Holder[], held: Release, pidFile: string): string {
+  const stderr = `${pidFile}.stderr`;
+  holds.push({ release: held.release, stderr });
+  return stderr;
+}
+
+function holderFailure(error: unknown, holds: readonly Holder[]): Error {
+  const records = holds.map(({ stderr }) => {
+    let output: string;
+    try {
+      output = readFileSync(stderr, "utf8").trim();
+    } catch (readError) {
+      output = String(readError);
+    }
+    return `${basename(stderr)}: ${output || "(no output or exit record)"}`;
+  });
+  return new Error([String(error), ...records].join("\n"), { cause: error });
+}
+
 let macSleep: string | undefined;
 
 function sleepProgram(): string {
@@ -124,7 +147,7 @@ function sleepProgram(): string {
   return macSleep;
 }
 
-function releaseAll(holds: readonly Release[]): void {
+function releaseAll(holds: readonly Holder[]): void {
   for (const held of holds) held.release();
 }
 
@@ -159,7 +182,7 @@ describe("a closed task's leftover programs", () => {
     const temp = join(taskFolder, TEMP_DIR_NAME);
     mkdirSync(temp, { recursive: true });
     const elsewhere = scratchDir("infinitary-leftover-elsewhere-");
-    const holds: Release[] = [];
+    const holds: Holder[] = [];
     try {
       // A program that holds a log in the temporary folder and works there.
       const { pid: holder } = await detached(holds, temp, join(elsewhere, "holder.pid"), {
@@ -192,6 +215,8 @@ describe("a closed task's leftover programs", () => {
       );
       await vi.waitFor(async () => expect(await running(machine)).toBe(false), WAIT);
       await vi.waitFor(async () => expect(await running(holder)).toBe(false), WAIT);
+    } catch (error) {
+      throw holderFailure(error, holds);
     } finally {
       releaseAll(holds);
     }
@@ -247,6 +272,8 @@ describe("a closed task's leftover programs", () => {
       await vi.waitFor(async () => expect(await running(left)).toBe(false), WAIT);
       expect(await running(before)).toBe(true);
       expect(await running(owned)).toBe(true);
+    } catch (error) {
+      throw holderFailure(error, world.holds);
     } finally {
       world.end();
     }
@@ -276,6 +303,8 @@ describe("a closed task's leftover programs", () => {
       await vi.waitFor(async () => expect(await running(left)).toBe(false), WAIT);
       expect(await running(before)).toBe(true);
       expect(await running(owned)).toBe(true);
+    } catch (error) {
+      throw holderFailure(error, world.holds);
     } finally {
       world.end();
     }
@@ -318,8 +347,10 @@ describe("a closed task's leftover programs", () => {
       await sweeps.begin("task-closed");
 
       expect(endedPids(leftoversOf(notes[0])?.programs)).toEqual(Object.values(end).sort());
-      await world.expectSurvivors(stay);
+      expect(await alive(stay)).toEqual(stay);
       expect(await alive(end)).toEqual({});
+    } catch (error) {
+      throw holderFailure(error, world.holds);
     } finally {
       world.end();
     }
@@ -337,8 +368,10 @@ describe("a closed task's leftover programs", () => {
       });
 
       expect(endedPids(report.programs)).toEqual(Object.values(end).sort());
-      await world.expectSurvivors(stay);
+      expect(await alive(stay)).toEqual(stay);
       expect(await alive(end)).toEqual({});
+    } catch (error) {
+      throw holderFailure(error, world.holds);
     } finally {
       world.end();
     }
@@ -352,7 +385,7 @@ describe("a closed task's leftover programs", () => {
    */
   it("ends what holds a carried-on task's folders and hands its stops on", async () => {
     const root = scratchDir("infinitary-leftover-carried-");
-    const holds: Release[] = [];
+    const holds: Holder[] = [];
     const STOP = { label: "scratch machine", command: "tart stop inf-scratch" };
     try {
       // At the home: the successor is open.
@@ -427,6 +460,8 @@ describe("a closed task's leftover programs", () => {
       });
       expect(readStops(next.root).stops.map((stop) => stop.label)).toEqual([STOP.label]);
       await vi.waitFor(async () => expect(await running(there)).toBe(false), WAIT);
+    } catch (error) {
+      throw holderFailure(error, holds);
     } finally {
       releaseAll(holds);
     }
@@ -514,7 +549,7 @@ describe("a closed task's leftover programs", () => {
  * one the task left, which alone is its leftover.
  */
 class GuardWorld {
-  private readonly holds: Release[] = [];
+  readonly holds: Holder[] = [];
   private release = () => {};
 
   constructor(
@@ -572,8 +607,7 @@ const MACHINE =
  * the title names it on Linux, where Node renames its main thread.
  */
 class MachineWorld {
-  private readonly holds: Release[] = [];
-  private readonly errors = new Map<string, string>();
+  readonly holds: Holder[] = [];
   private readonly outside: string;
 
   constructor(
@@ -610,28 +644,14 @@ class MachineWorld {
     releaseAll(this.holds);
   }
 
-  async expectSurvivors(pids: Record<string, number>): Promise<void> {
-    const still = await alive(pids);
-    const errors = Object.keys(pids)
-      .filter((name) => !Object.hasOwn(still, name))
-      .map((name) => {
-        const path = this.errors.get(name);
-        const stderr = path && existsSync(path) ? readFileSync(path, "utf8").trim() : "(missing)";
-        return `${name} stderr: ${stderr || "(empty)"}`;
-      });
-    expect(still, errors.join("\n")).toEqual(pids);
-  }
-
   private async machine(name: string, diskFolder: string): Promise<number> {
     const ready = join(this.outside, `${name}.ready`);
-    const pidFile = join(this.outside, `${name}.pid`);
-    // An open writable file affects whether the machine counts as shared.
-    const stderr = join(diskFolder, `${name}.stderr`);
-    this.errors.set(name, stderr);
+    // The open stderr file must be on the same side of the task folder as the disk.
+    const pidFile = join(diskFolder, `${name}.pid`);
     const held = fixtureRelease(300_000);
-    this.holds.push(held);
-    const script = `const fs = require("node:fs"); process.title = process.argv[1]; fs.openSync(process.argv[2], "a+"); fs.openSync(process.argv[3], "r"); fs.writeFileSync(process.argv[4], ""); ${held.wait}`;
-    const start = `(exec "$1" -e "$2" "$3" "$4" "$5" "$6" </dev/null >/dev/null 2>"$8" & echo $! > "$7")`;
+    const stderr = recordHolder(this.holds, held, pidFile);
+    const script = `${recordExit} const fs = require("node:fs"); process.title = process.argv[1]; fs.openSync(process.argv[2], "a+"); fs.openSync(process.argv[3], "r"); fs.writeFileSync(process.argv[4], ""); ${held.wait}`;
+    const start = `(exec "$1" -e "$2" "$3" "$4" "$5" "$6" </dev/null >/dev/null 2>>"$8" & echo $! > "$7")`;
     await exec(
       "/bin/sh",
       [
@@ -798,7 +818,7 @@ describe("what a close leaves, and a look clearing it", () => {
     const folders = tasks.ensure("task-closed");
     tasks.writeState("task-closed", { ...tasks.state("task-closed"), closed: true });
     const elsewhere = scratchDir("infinitary-left-behind-elsewhere-");
-    const holds: Release[] = [];
+    const holds: Holder[] = [];
     try {
       // A machine its stop ends only once the machine is ready: at the close it is not, so the stop fails.
       const { pid: machine, release } = await detached(holds, elsewhere, join(elsewhere, "vm.pid"));
@@ -896,6 +916,8 @@ describe("what a close leaves, and a look clearing it", () => {
       });
       expect(existsSync(join(folders.root, KEPT_LEFTOVERS_FILE))).toBe(false);
       expect(readdirSync(join(tasks.tasksDir, KEPT_INDEX_DIR))).toEqual([]);
+    } catch (error) {
+      throw holderFailure(error, holds);
     } finally {
       releaseAll(holds);
     }
@@ -915,7 +937,7 @@ describe("a job the captain asked to keep", () => {
     const taskFolder = join(crewmatesDir, "task-merged");
     const temp = join(taskFolder, TEMP_DIR_NAME);
     mkdirSync(temp, { recursive: true });
-    const holds: Release[] = [];
+    const holds: Holder[] = [];
     try {
       const keep = taskStopsCommand(taskFolder, Date.now).keep({
         label: "nightly photo backup",
@@ -984,6 +1006,8 @@ describe("a job the captain asked to keep", () => {
         }),
       ]);
       expect(readStops(taskFolder).keeps).toBeUndefined();
+    } catch (error) {
+      throw holderFailure(error, holds);
     } finally {
       releaseAll(holds);
     }
@@ -1004,7 +1028,7 @@ describe("a job the captain asked to keep", () => {
     const taskFolder = join(crewmatesDir, "task-discarded");
     mkdirSync(join(taskFolder, TEMP_DIR_NAME), { recursive: true });
     const order = join(root, "order.log");
-    const holds: Release[] = [];
+    const holds: Holder[] = [];
     try {
       const held = fixtureRelease(300_000);
       const command = taskStopsCommand(taskFolder, Date.now);
@@ -1091,6 +1115,8 @@ describe("a job the captain asked to keep", () => {
       taskStopsCommand(there.root, Date.now).keep(BACKUP);
       const unsaid = await placedLeftovers(tasks)("task-there", {});
       expect(unsaid.removed).toEqual([{ label: BACKUP.label, outcome: "ran" }]);
+    } catch (error) {
+      throw holderFailure(error, holds);
     } finally {
       releaseAll(holds);
     }
