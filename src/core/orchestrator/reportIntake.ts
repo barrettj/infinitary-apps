@@ -684,33 +684,46 @@ export class ReportIntake {
     // refused report leaves the record, its waits and the report unwritten.
     const checked = record ? undefined : accept();
     const heldSummary = summary?.replace(/\s+/g, " ").trim();
-    const { report, declaration, linked, responseReceipts } = this.options.tasks.atomic(
-      () => {
-        record?.();
-        const { report, declaration } = checked ?? accept();
-        return {
-          report,
-          declaration,
-          // Saved now, counted at the turn's end (INF-3165): a turn the
-          // provider fails after this call keeps the words on the record, and
-          // its retry names them (docs/inbox.md, "A report a failed turn
-          // kept"). A refused report rolls it back with the rest.
-          held: this.options.tasks.turns.holdReport(task.id, {
-            text: report,
-            ...(heldSummary ? { summary: heldSummary } : {}),
-          }),
-          responseReceipts: (declaration?.responses ?? []).map((response) =>
-            this.options.inbox.submitResponse(
-              response,
-              { task: task.id, session: task.session?.recordPath() ?? null },
-              responseText,
+    const write = () =>
+      this.options.tasks.atomic(
+        () => {
+          record?.();
+          const { report, declaration } = checked ?? accept();
+          return {
+            report,
+            declaration,
+            // Saved now, counted at the turn's end (INF-3165): a turn the
+            // provider fails after this call keeps the words on the record, and
+            // its retry names them (docs/inbox.md, "A report a failed turn
+            // kept"). A refused report rolls it back with the rest.
+            held: this.options.tasks.turns.holdReport(task.id, {
+              text: report,
+              ...(heldSummary ? { summary: heldSummary } : {}),
+            }),
+            responseReceipts: (declaration?.responses ?? []).map((response) =>
+              this.options.inbox.submitResponse(
+                response,
+                { task: task.id, session: task.session?.recordPath() ?? null },
+                responseText,
+              ),
             ),
-          ),
-          linked: this.linkReportedWaits(task, declaration?.waitsOn, declaration?.stop),
-        };
-      },
-      () => {},
-    );
+            linked: this.linkReportedWaits(task, declaration?.waitsOn, declaration?.stop),
+          };
+        },
+        () => {},
+      );
+    let written: ReturnType<typeof write>;
+    try {
+      written = write();
+    } catch (caught) {
+      // The crewmate step asks once (docs/task-capture.md): a refusal inside
+      // the record's write rolled its marks back with the record, so they
+      // are made again, and the next finished report stands.
+      if (record && caught instanceof Error && caught.message === CREWMATE_ANSWER_ASK)
+        this.host.askEnding.crewmateStep(task.id);
+      throw caught;
+    }
+    const { report, declaration, linked, responseReceipts } = written;
     // A later report in one turn joins the earlier ones, in the order sent: a
     // correction sent after a full report must not leave the outcome and the
     // reports field with the correction alone (INF-20745). Only the words

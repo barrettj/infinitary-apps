@@ -1240,12 +1240,14 @@ describe("a task that runs on a computer that runs work", () => {
       shape: { review_of: "t-built" },
     });
     await review.started;
+    const waits =
+      "Review: website waits for Infinitary on Mac mini to be updated. It carries on once Mac mini is.";
+    // Either the review waits, or its prompt reached the older computer's model.
     await expect
-      .poll(() => feed(home))
-      .toContain(
-        "Review: website waits for Infinitary on Mac mini to be updated. It carries on once Mac mini is.",
-      );
+      .poll(() => feed(home).includes(waits) || api.requests.length > requests)
+      .toBe(true);
     expect(api.requests.length).toBe(requests);
+    expect(feed(home)).toContain(waits);
     expect(home.supervisor.facts.laneHold(review.taskId)).toEqual({ kind: "update" });
 
     await at.restartComputer({ changes: CONTRACT_CHANGES.names });
