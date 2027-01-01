@@ -1606,7 +1606,9 @@ A card the supervisor refuses after that pause,
 such as by the one-question rule read again as it goes up,
 takes the request back as a withdrawal does (`CardBrowserActions.giveBack`),
 since the captain never sees it.
-A request that was already waiting before the card, or one whose card of the task is up, stays as it is, and so does a browser the captain took meanwhile.
+Only the browser that card paused goes back.
+A request that was already waiting before the card, or one whose card for that same browser is up, stays as it is, and so does a browser the captain took meanwhile or one opened since.
+A request card for an older browser asks nothing of the new one, so it keeps nothing waiting.
 The card's live attachment carries `handoff`,
 and its strip is drawn as attention,
 `<site> paused for your help`,

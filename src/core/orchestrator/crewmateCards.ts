@@ -24,6 +24,7 @@ import type { MergeReview } from "@shared/mergeReview";
 import { hostedPresentation } from "@shared/presentationDestination";
 import { opensPullRequest, type RepoDelivery } from "@shared/repos";
 import type { RiskAssessment } from "@shared/risk";
+import type { TaskBrowserHandle } from "@shared/taskBrowser";
 import {
   failedChecksMergeWords,
   MERGE_NOT_NOW_WORDS,
@@ -463,12 +464,21 @@ export class CrewmateCards {
     }
   }
 
-  /** Whether a card of the task asking the captain to take over its browser is up. */
-  private requestCardUp(taskId: string): boolean {
-    for (const card of this.host.cards.values()) {
-      if (card.taskId !== taskId) continue;
-      if (card.attachment?.kind === "browser" && card.attachment.handoff) return true;
-    }
+  /**
+   * Whether a card of the task asks the captain to take over the browser
+   * `paused` names, in its newest write or the version the captain still
+   * sees. A request card for an older browser stays up by design
+   * (`CardBrowserClicks`), and asks nothing of this one.
+   */
+  private requestCardUp(taskId: string, paused: TaskBrowserHandle): boolean {
+    const asks = (card: Card | undefined) =>
+      card?.taskId === taskId &&
+      card.attachment?.kind === "browser" &&
+      card.attachment.handoff === true &&
+      card.attachment.session === paused.session &&
+      card.attachment.generation === paused.generation;
+    for (const card of this.host.cards.values())
+      if (asks(card) || asks(this.host.cards.shown(card.id))) return true;
     return false;
   }
 
@@ -1390,14 +1400,16 @@ export class CrewmateCards {
       });
     const show = (risk?: RiskAssessment) => (gate ? gated(risk) : decideThenPublish(false, risk));
     // A card refused after the pause, such as by the one-question rule read
-    // again as it goes up, gives the browser back; a request card of the task
-    // already up, this one included when a later step failed, keeps it waiting.
+    // again as it goes up, gives that browser back; a request card for the
+    // same browser already up, this one included when a later step failed,
+    // keeps it waiting.
     const result = paused
-      ? paused.then(() =>
+      ? paused.then((browser) =>
           Promise.resolve()
             .then(() => show())
             .catch(async (refused: unknown) => {
-              if (pausesHere && !this.requestCardUp(task.id)) await this.browser.giveBack(task.id);
+              if (pausesHere && !this.requestCardUp(task.id, browser))
+                await this.browser.giveBack(task.id, browser);
               throw refused;
             }),
         )

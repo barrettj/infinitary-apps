@@ -10,6 +10,7 @@ import {
   SIGN_IN_MYSELF_LABEL,
   savedSignInLabel,
   TASK_BROWSER_REQUEST_MAX,
+  type TaskBrowserHandle,
   USE_SAVED_SIGN_IN_ACTION,
 } from "@shared/taskBrowser";
 import { browserCommand } from "../browser/commandWords";
@@ -152,10 +153,11 @@ export class CardBrowserActions {
   async pauseForCaptain(
     taskId: string,
     handoff: { site: string; reason: string; after: string; signIn?: true },
-  ): Promise<void> {
+  ): Promise<TaskBrowserHandle> {
     const answer = await this.options.browsers?.requestHelp(taskId, handoff);
     if (!answer) throw new Error("Card refused: this task has no browser to hand over.");
     if (!answer.ok) throw new Error(`Card refused: ${answer.text}`);
+    return answer.handle;
   }
 
   /** Whether the task's open browser is its crewmate's, with no request waiting and the captain not holding it. */
@@ -167,10 +169,18 @@ export class CardBrowserActions {
   /**
    * Takes back the request a card paused the browser for when that card was
    * then refused (`BrowserControl.withdraw`): the captain never sees it, so
-   * its crewmate's commands must not wait on it. A browser the captain took
-   * in between stays theirs, and the withdrawal refuses.
+   * its crewmate's commands must not wait on it. Only that browser's request
+   * goes: a browser opened since keeps what it waits on, and one the captain
+   * took in between stays theirs.
    */
-  async giveBack(taskId: string): Promise<void> {
+  async giveBack(taskId: string, paused: TaskBrowserHandle): Promise<void> {
+    const fact = this.options.browsers?.fact(taskId);
+    if (
+      fact?.state !== "open" ||
+      fact.control !== "waiting" ||
+      attachmentStanding(paused, fact) !== "same"
+    )
+      return;
     try {
       const answer = await this.options.browsers?.forTask(taskId).close({ withdraw: true });
       if (answer?.refused && !answer.held)
