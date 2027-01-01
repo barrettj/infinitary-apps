@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "id": "scheduled-wake-names-its-run",
+      "kind": "improvement",
+      "area": "firstmate",
+      "title": "Your first mate knows exactly when each automation run was due",
+      "body": "Each automation run your first mate gets now names the run and the exact times it was planned for and fired. Your first mate can check a late run, or one that folded in missed times, against the automation's history before acting on it, so an automation meant for one hour can skip a run that arrives too late.",
+      "noPicture": "The change is in what your first mate is told with each automation run; no screen looks different.",
+      "noDocsSite": "The docs site describes automations as you set them up and read their history; what your first mate is told with each run is on no page.",
+      "provenance": { "origin": "change" }
+    }
+  ],
+  "exclusions": []
+}

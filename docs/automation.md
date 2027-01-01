@@ -26,7 +26,13 @@ It is brief, since its conversation keeps every answer (`src/shared/automationAc
 `automation-edit` adds each rule's next run, last run (`lastFired`), and what stopped it or keeps it failing (`stopped`, `failing`).
 `automation-edit` answers the rule it changed alone, whole, and `automation-state` that rule's id, label and state (`changedValue`, `src/shared/actionLine.ts`).
 `automation-edit`'s line names the `automation.history` read for a rule's runs, which leaves out each run's prompt.
-With `run`, a listed run's id, that read answers the one run whole, its prompt as sent included.
+Each run it lists is that occurrence's record:
+its planned and fired times (`plannedAt`,
+`firedAt`,
+in epoch milliseconds),
+whether it caught up (`catchUp`),
+the occurrences folded into it (`missed`) and where its delivery stands (`delivery`).
+With `run`, the id a scheduled wake or a listed run names, that read answers the one run whole, its prompt as sent included, so the first mate can check a wake against its record before acting on it.
 Settings' own read keeps every run's prompt, which its Details shows.
 Its context cuts each rule's prompt to 80 characters; the read `automation.rule` answers one rule whole by its id, its full prompt included ("A rule's pointer on a wake").
 Pausing, resuming, pausing all and deleting are its own judgment at any turn, as making a schedule is (captain decision Q4); it edits a rule, or turns one on, when the captain asks.
@@ -357,7 +363,11 @@ History keeps the prompt as it was sent.
 
 - A due, enabled rule is recorded in `schedule_runs` and advanced (or completed) in one SQLite transaction with its delivery to the durable inbox.
   A run is unique by rule, revision and planned time, so a restart or a backward clock cannot deliver the same occurrence twice.
-- The prompt the first mate receives names the rule's id and name and its project: `[fm-op] scheduled by automation <id> "<name>" for project <KEY> (<name>): <prompt>`.
+- The prompt the first mate receives names the rule's id and name and its project,
+  then the run and its exact times in UTC:
+  `[fm-op] scheduled by automation <id> "<name>" for project <KEY> (<name>), run <run> planned for <ISO time> and fired at <ISO time>: <prompt>`.
+  An event rule's run is planned when it fires, so its wake names only `run <run> fired at <ISO time>`, after the events it carries.
+  A wake queued before wakes carried the times names the run alone.
 - After downtime an overdue rule runs once and advances to its next future occurrence.
   The occurrences folded into it are counted (`missed`) and named in the prompt the first mate receives.
 - Pause stops new runs.
@@ -375,7 +385,11 @@ History keeps the prompt as it was sent.
 Each run is one delivery of the prompt to the first mate, followed through its inbox row (`schedule_runs.inbox_id`, migration 80).
 
 - **Waiting** from the fire until a first mate turn handles it.
-  The scheduled wake carries the run's id (`run`), so two deliveries of the same prompt are never one.
+  The scheduled wake carries the run's id (`run`) and its planned and fired times (`plannedAt`,
+  `firedAt`),
+  so two deliveries of the same prompt are never one,
+  and a delayed wake binds to its record (`automation.history` with `run`),
+  never to its words.
 - **Retrying** while it waits and its row is being tried again: the first mate's provider failed it, a turn on it threw, or a quit cut the turn reading it ("The honest retry" and "A turn a quit or crash cut", `docs/inbox.md`).
   This is read off the row, never stored.
 - **Handled** once a turn that served it ended clean.
@@ -389,7 +403,11 @@ Each run is one delivery of the prompt to the first mate, followed through its i
 - A run recorded before migration 80 has no delivery and reads as **sent**.
 
 At most one delivery per rule waits unsent.
-A rule that comes due while one does folds the occurrence into it (`ScheduleStore.foldFire`): the waiting run keeps its planned time, counts the occurrence and those it missed in `missed`, and its message is rewritten in place (`InboxStore.revise`), saying it was missed while Infinitary was closed or busy.
+A rule that comes due while one does folds the occurrence into it (`ScheduleStore.foldFire`):
+the waiting run keeps its id and its planned and fired times,
+counts the occurrence and those it missed in `missed`,
+and its message is rewritten in place (`InboxStore.revise`),
+saying it was missed while Infinitary was closed or busy.
 One a turn already holds is never rewritten: the next occurrence waits behind it as a new delivery.
 
 Pause, Pause all, an edit that makes a new revision and Delete take back the rule's deliveries no turn was handed yet (`InboxStore.withdraw`), in one transaction with marking them cancelled; a delivery a turn holds goes on, and keeps the revision it was planned under.

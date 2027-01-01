@@ -380,7 +380,12 @@ export class Scheduler {
         now,
         (run) =>
           this.deliver(record, run, now, () =>
-            wakeOf(record, { prompt, catchUp, missed, run }, project, this.repositoryOf(record)),
+            wakeOf(
+              record,
+              { prompt, catchUp, missed, run, plannedAt: record.nextFire, firedAt: now },
+              project,
+              this.repositoryOf(record),
+            ),
           ),
       );
     }
@@ -414,7 +419,18 @@ export class Scheduler {
       now,
       (run) =>
         this.deliver(record, run, now, () =>
-          wakeOf(record, { prompt: beat.prompt, catchUp: false, missed: 0, run }, undefined),
+          wakeOf(
+            record,
+            {
+              prompt: beat.prompt,
+              catchUp: false,
+              missed: 0,
+              run,
+              plannedAt: now,
+              firedAt: now,
+            },
+            undefined,
+          ),
         ),
     );
     if (fired) beat.seen();
@@ -843,6 +859,8 @@ export class Scheduler {
                 catchUp: false,
                 missed: 0,
                 run,
+                plannedAt: now,
+                firedAt: now,
                 events: eventsFact(found, kept.length, rule.spec),
               },
               project,
@@ -879,6 +897,8 @@ export class Scheduler {
         catchUp: false,
         missed: 0,
         run: run.id,
+        plannedAt: run.plannedAt,
+        firedAt: run.firedAt,
         waited: true,
         events: eventsFact(found, delivered.length, record.spec),
       },
@@ -1001,7 +1021,15 @@ export class Scheduler {
     });
     const wake = wakeOf(
       record,
-      { prompt, catchUp: true, missed: total, run: run.id, waited: true },
+      {
+        prompt,
+        catchUp: true,
+        missed: total,
+        run: run.id,
+        plannedAt: run.plannedAt,
+        firedAt: run.firedAt,
+        waited: true,
+      },
       project,
       this.repositoryOf(record),
     );
@@ -1720,7 +1748,7 @@ export class Scheduler {
   }
 }
 
-/** A rule's scheduled wake: its prompt as sent, its authority, the rule and its project. */
+/** A rule's scheduled wake: its prompt as sent, its authority, its run and times, the rule and its project. */
 function wakeOf(
   record: ScheduleRecord,
   run: {
@@ -1728,6 +1756,8 @@ function wakeOf(
     catchUp: boolean;
     missed: number;
     run: number;
+    plannedAt: number;
+    firedAt: number;
     waited?: true;
     events?: { integration: string; label: string; count: number; onlyIf?: string };
   },
@@ -1743,6 +1773,8 @@ function wakeOf(
     ...(run.waited ? { waited: true as const } : {}),
     ...(run.events ? { events: run.events } : {}),
     run: run.run,
+    plannedAt: run.plannedAt,
+    firedAt: run.firedAt,
     rule: { id: record.id, ...(record.name ? { name: record.name } : {}) },
     ...(project ? { project } : {}),
     ...(repository ? { repository } : {}),
