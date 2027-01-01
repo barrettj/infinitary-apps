@@ -71,6 +71,7 @@ function findingWaitRule(noWaitsOn: boolean): string {
 }
 
 /** How the verdict rules' own line opens (`reviewBriefParts`, its verdict part). */
+// i18n-exempt: served to the reviewer crewmate in its brief, stays English
 const VERDICT_OPENING = "Your verdict is the typed review record on ";
 
 /**
