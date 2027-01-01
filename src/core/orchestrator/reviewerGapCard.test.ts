@@ -73,21 +73,24 @@ type Browsers = NonNullable<CrewSupervisorOptions["browsers"]>;
 /**
  * An open task browser whose hand-off to the captain waits until the test
  * lets it go, as a real one waits on the host's pause. Its request marks it
- * waiting at once and a withdrawal gives it back, as `BrowserControl` does;
- * a replacement is a new generation of it, back with its crewmate.
+ * waiting at once, and a withdrawal naming it gives it back while it still
+ * waits, as its owner does (`BrowserControl.withdraw`, tested with the real
+ * owners in the browser tests); a replacement is a new generation of it, back
+ * with its crewmate.
  */
 function waitingBrowser() {
   let release: (() => void) | undefined;
   let generation = 2;
   let control: "waiting" | undefined;
-  const close = vi.fn(async (input?: { withdraw?: true }) => {
-    if (!input?.withdraw || control !== "waiting")
-      return { text: "No request waits.", refused: "refused" as const };
+  const withdraw = vi.fn(async (_task: string, handle: { session: string; generation: number }) => {
+    if (control !== "waiting" || handle.generation !== generation)
+      return { ok: false as const, text: "No request of that browser waits." };
     control = undefined;
-    return { text: "Withdrew your request." };
+    return { ok: true as const };
   });
   const browsers = {
-    forTask: () => ({ close }),
+    forTask: () => ({}),
+    withdrawRequest: withdraw,
     fact: () => ({
       state: "open",
       session: "run-1",
@@ -111,7 +114,7 @@ function waitingBrowser() {
   return {
     browsers: browsers as unknown as Browsers,
     letGo: () => release?.(),
-    close,
+    withdraw,
     waiting: () => control === "waiting",
     replace: () => {
       generation += 1;
@@ -511,7 +514,7 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
   });
 
   it("checks the gaps again after a browser hand-off waited on the captain", async () => {
-    const { browsers, letGo, close, waiting: browserWaits } = waitingBrowser();
+    const { browsers, letGo, withdraw, waiting: browserWaits } = waitingBrowser();
     const h = await reviewingGaps({ browsers });
     const waiting = h.show({
       ...card,
@@ -552,12 +555,12 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     );
     expect(h.cardsOf(h.reviewId)).toEqual([]);
     // No card asks the captain to take the browser, so it is the reviewer's again.
-    expect(close).toHaveBeenCalledWith({ withdraw: true });
+    expect(withdraw).toHaveBeenCalledWith(h.reviewId, { session: "run-1", generation: 2 });
     expect(browserWaits()).toBe(false);
   });
 
   it("checks the builder's own gap card again after its hand-off waited, while its reviewer asked", async () => {
-    const { browsers, letGo, close, waiting: browserWaits } = waitingBrowser();
+    const { browsers, letGo, withdraw, waiting: browserWaits } = waitingBrowser();
     const h = await reviewingGaps({ browsers });
     const waiting = h.specs[0]?.onCard?.({
       ...card,
@@ -587,7 +590,7 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     );
     expect(JSON.stringify(h.permissions())).toBe(before);
     expect(h.cardsOf(h.builderId)).toEqual([]);
-    expect(close).toHaveBeenCalledWith({ withdraw: true });
+    expect(withdraw).toHaveBeenCalledWith(h.builderId, { session: "run-1", generation: 2 });
     expect(browserWaits()).toBe(false);
   });
 
@@ -697,7 +700,7 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
   });
 
   it("gives back the browser its refused gap card paused, while an older browser's request card stays up", async () => {
-    const { browsers, letGo, close, waiting: browserWaits, replace } = waitingBrowser();
+    const { browsers, letGo, withdraw, waiting: browserWaits, replace } = waitingBrowser();
     const h = await reviewingGaps({ browsers });
     const browserHandoff = {
       site: "console.gateway.example",
@@ -744,7 +747,7 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     });
     letGo();
     await expect(waiting).rejects.toThrow(`${GAP_IDS[0]} is already asked on card`);
-    expect(close).toHaveBeenCalledWith({ withdraw: true });
+    expect(withdraw).toHaveBeenCalledWith(h.reviewId, { session: "run-1", generation: 3 });
     expect(browserWaits()).toBe(false);
     expect(h.supervisor.cards.shown(olderCard.id)?.attachment).toMatchObject({
       kind: "browser",
@@ -754,7 +757,14 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
   });
 
   it("leaves a browser opened while its gap card's hand-off waited as it is when that card is refused", async () => {
-    const { browsers, letGo, close, waiting: browserWaits, replace, waitsAgain } = waitingBrowser();
+    const {
+      browsers,
+      letGo,
+      withdraw,
+      waiting: browserWaits,
+      replace,
+      waitsAgain,
+    } = waitingBrowser();
     const h = await reviewingGaps({ browsers });
     const waiting = h.show({
       ...card,
@@ -785,7 +795,8 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     waitsAgain();
     letGo();
     await expect(waiting).rejects.toThrow(`${GAP_IDS[0]} is already asked on card`);
-    expect(close).not.toHaveBeenCalled();
+    // The withdrawal names the paused browser, which its owner no longer holds waiting.
+    expect(withdraw).toHaveBeenCalledWith(h.reviewId, { session: "run-1", generation: 2 });
     expect(browserWaits()).toBe(true);
   });
 

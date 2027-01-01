@@ -689,6 +689,44 @@ describe('the crewmate takes back its request (docs/task-browser.md, "Asking for
     expect(browsers.fact("t1")).toMatchObject({ control: "captain" });
     expect(pages[0]?.closed).toBe(false);
   });
+
+  // A card refused after its request paused the browser gives that request
+  // back, decided here as control changes, so a stale handle decides nothing.
+  it("takes back a refused card's request only while the browser it paused still waits on it", async () => {
+    const { browsers, pages } = harness();
+    const browser = browsers.forTask("t1");
+    await browser.navigate({ url: "http://localhost:5173/" });
+    const paused = await browsers.requestHelp("t1", request);
+    if (!paused.ok) throw new Error(paused.text);
+    const stale = { ...paused.handle, generation: paused.handle.generation + 1 };
+    expect(await browsers.withdrawRequest("t1", stale)).toMatchObject({ ok: false });
+    expect(browsers.fact("t1")).toMatchObject({ control: "waiting" });
+    expect(await browsers.withdrawRequest("t1", paused.handle)).toEqual({ ok: true });
+    expect(browsers.fact("t1")).not.toHaveProperty("control");
+    expect(pages[0]?.closed).toBe(false);
+
+    // One the captain took in between stays theirs.
+    const taken = await browsers.requestHelp("t1", request);
+    if (!taken.ok) throw new Error(taken.text);
+    expect(await browsers.takeControl("t1", taken.handle)).toEqual({ ok: true });
+    expect(await browsers.withdrawRequest("t1", taken.handle)).toMatchObject({ ok: false });
+    expect(browsers.fact("t1")).toMatchObject({ control: "captain" });
+  });
+
+  it("leaves a browser opened since the paused one as it is, waiting on its own request", async () => {
+    const { browsers } = harness();
+    const browser = browsers.forTask("t1");
+    await browser.navigate({ url: "http://localhost:5173/" });
+    const paused = await browsers.requestHelp("t1", request);
+    if (!paused.ok) throw new Error(paused.text);
+    await browser.close();
+    await browser.navigate({ url: "http://localhost:5173/" });
+    const current = await browsers.requestHelp("t1", request);
+    if (!current.ok) throw new Error(current.text);
+    expect(current.handle).not.toEqual(paused.handle);
+    expect(await browsers.withdrawRequest("t1", paused.handle)).toMatchObject({ ok: false });
+    expect(browsers.fact("t1")).toMatchObject({ control: "waiting" });
+  });
 });
 
 describe('a final submission is never sent twice (docs/task-browser.md, "A final submission")', () => {
