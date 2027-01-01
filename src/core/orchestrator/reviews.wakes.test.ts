@@ -30,7 +30,7 @@ import { bindTool } from "../session/tools";
 import type { CrewmateSpec } from "./crewSession";
 import { IDLE_NUDGE_TEXT } from "./idleWakes";
 import { REVIEW_NEW_HEAD_NEXT, REVIEWER_IDLE_NEXT, reviewFindingsNext } from "./reportWakes";
-import { fitBriefWaits } from "./reviewBrief";
+import { PUSH_CONDITION_CONFIRM } from "./reviewBrief";
 import { renderReviewHistory } from "./reviewHistory";
 import { mayWait } from "./routineWakes";
 import { renderWake } from "./wakes";
@@ -713,14 +713,15 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
 
   /**
    * A builder briefed on a Mac mini and the review of its change commissioned there, with
-   * `attachments` when the captain's message that asked for it carries pictures. The Mac mini is reached as
-   * `state` says - away, listing a finding's wait, unable to read the change, at `head` - and a
-   * restart's new conversation opens `fresh`.
+   * `attachments` when the captain's message that asked for it carries pictures and `words` as
+   * the captain's. The Mac mini is reached as `state` says - away, listing a finding's wait,
+   * unable to read the change, at `head` - and a restart's new conversation opens `fresh`.
    */
   async function reviewOnMini(
     repo: ReturnType<typeof gitRepo>,
     state: { away: boolean; lists: boolean; unread: boolean; head: string },
     attachments?: AttachmentRef[],
+    words = "fix it",
   ) {
     const MINI = "875ece86-3e09-4c54-a108-15fafad9b31b";
     const reviewer = fakeCrewmate();
@@ -789,7 +790,7 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
     tasks.placement.setDevice(builderId, MINI);
     const { taskId: reviewId } = await supervisor.intake.commission({
       title: "Review",
-      intent: intentOf("fix it"),
+      intent: intentOf(words),
       shape: { review_of: builderId },
     });
     // The captain's message that asked for the review, with its pictures.
@@ -879,18 +880,21 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
   // first turn failed before the conversation read it, and the Mac mini's build dropped a
   // finding's wait before the retry, which cannot read the change there: the brief goes again in
   // the older build's words, its pictures with it. Once that conversation is past its limit, the
-  // restart's words carry the brief, and the pictures go again alone.
+  // restart's words carry the brief, and the pictures go again alone. Only the brief's own rules
+  // change: the captain's words quoting the newer rule reach both as the captain wrote them.
   it("words a review brief with the captain's pictures for the computer that takes it again", async () => {
     const repo = gitRepo();
     try {
       const state = { away: false, lists: true, unread: false, head: HEAD };
       const pictures = keepImages(randomUUID(), [{ ...pngImage, name: "meter.png" }]);
-      const env = await reviewOnMini(repo, state, pictures);
+      const quote = `Hold the reviewer to this rule as written: ${PUSH_CONDITION_CONFIRM}`;
+      const env = await reviewOnMini(repo, state, pictures, `fix it\n${quote}`);
       const { supervisor, reviewer, fresh, reviewId } = env;
       await tick();
       await vi.waitFor(() => expect(reviewer.promptCalls).toHaveLength(1));
       const newer = reviewer.promptCalls[0] ?? "";
       expect(newer).toContain("waitsOn");
+      expect(newer.split(PUSH_CONDITION_CONFIRM)).toHaveLength(3);
       expect(reviewer.promptImageCalls[0]).toEqual([pngImage]);
       reviewer.emit({ type: "turn_failed", taskId: reviewId, error: "Internal error" });
       reviewer.emit({ type: "turn_end", taskId: reviewId });
@@ -910,11 +914,26 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
       const [fold, ...served] = (reviewer.promptCalls[1] ?? "").split("\n\n");
       const retry = served.join("\n\n");
       expect(fold).toContain("folded into a summary");
-      expect(retry).toBe(
-        fitBriefWaits(newer, false).replace(computers, `\n\n${attached}${computers}`),
+      // Line by line, the retry is the brief with its picture named before the computers, and
+      // only its verdict and push condition rules reworded.
+      const rules = ["Your verdict is the typed review record on ", "Push condition: "];
+      const reworded = (text: string) =>
+        text.split("\n").filter((line) => rules.some((rule) => line.startsWith(rule)));
+      const kept = (text: string) =>
+        text.split("\n").filter((line) => !rules.some((rule) => line.startsWith(rule)));
+      expect(kept(retry)).toEqual(kept(newer.replace(computers, `\n\n${attached}${computers}`)));
+      expect(reworded(retry)).toHaveLength(2);
+      expect(reworded(retry)).not.toEqual(reworded(newer));
+      const [verdict, push] = rules.map((rule) =>
+        reworded(retry).find((line) => line.startsWith(rule)),
       );
+      expect(verdict).toContain(older);
+      expect(push).toContain("do not record that finding: hand it to the first mate");
+      expect(reworded(retry).join("\n")).not.toContain("waitsOn");
       expect(retry).toContain(older);
-      expect(retry).not.toContain("waitsOn");
+      expect(retry.split(quote)).toHaveLength(2);
+      expect(retry.replace(quote, "")).not.toContain("waitsOn");
+      expect(retry.split(PUSH_CONDITION_CONFIRM)).toHaveLength(2);
       expect(retry.split(`at head ${HEAD} - this repository`)).toHaveLength(2);
       expect(retry.split(attached)).toHaveLength(2);
       expect(reviewer.promptImageCalls[1]).toEqual([pngImage]);
@@ -931,7 +950,9 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
       const restarted = fresh.promptCalls[0] ?? "";
       expect(restarted).toContain("Your conversation has restarted");
       expect(restarted).toContain(older);
-      expect(restarted).not.toContain("waitsOn");
+      expect(restarted.split(quote)).toHaveLength(2);
+      expect(restarted.replace(quote, "")).not.toContain("waitsOn");
+      expect(restarted.split(PUSH_CONDITION_CONFIRM)).toHaveLength(2);
       expect(restarted.split(`at head ${HEAD} - this repository`)).toHaveLength(2);
       expect(restarted.split(attached)).toHaveLength(2);
       expect(fresh.promptImageCalls[0]).toEqual([pngImage]);

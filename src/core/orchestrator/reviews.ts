@@ -61,6 +61,7 @@ import { checkedOutHead } from "./checkedOutHead";
 import { briefCarriesPictures } from "./crewBrief";
 import type { TaskRuntime } from "./crewRuntime";
 import type { CrewSupervisorOptions, FirstmateHooks } from "./crewSupervisorOptions";
+import { dependencyClosedOnce } from "./deliveryWakes";
 import { keepsFindingWaits, keptWaits } from "./findingWaits";
 import {
   type CaptainCardFacts,
@@ -1450,23 +1451,30 @@ export class Reviews {
   /**
    * The newest review verdict a builder knows, named by when it was recorded,
    * or by the newest close since of a task it keeps a finding waiting on
-   * (`answerSlot`): none while a verdict's findings, or the word of one that
-   * waits on other work, still wait for it to read them. Findings
-   * the lane set aside are the first mate's to pass on and wait no longer. A
-   * report answers only the verdict, and the wait's end, its builder knew
-   * when it wrote it, however late its return is read.
+   * whose steer it read (`answerSlot`, `dependencyClosedWake`): none while a
+   * verdict's findings, or the word of one that waits on other work, still
+   * wait for it to read them. Findings the lane set aside are the first
+   * mate's to pass on and wait no longer. A report answers only the verdict,
+   * and the wait's end, its builder knew when it wrote it, however late its
+   * return is read.
    */
   verdictHeard(builderId: string): number | undefined {
-    const waits = this.host.unheardRows(builderId).some(({ facts }) => {
-      const inner = innerFactsOf(facts);
-      return (
+    const unheard = this.host.unheardRows(builderId).map(({ facts }) => innerFactsOf(facts));
+    const waits = unheard.some(
+      (inner) =>
         (inner?.kind === "review-handoff" && inner.stage === "fix") ||
-        inner?.kind === "finding-waits"
-      );
-    });
+        inner?.kind === "finding-waits",
+    );
     const builder = this.options.tasks.get(builderId);
     if (waits || !builder) return undefined;
-    return this.answerSlot(this.options.tasks.graph.verdictReviewOf(builder), builder);
+    const read = (carrier: TaskRecord) =>
+      this.options.inbox.woken(builderId, dependencyClosedOnce(carrier)) &&
+      !unheard.some(
+        (inner) =>
+          inner?.kind === "dependency-closed" &&
+          inner.dependency.key === (carrier.key || carrier.id),
+      );
+    return this.answerSlot(this.options.tasks.graph.verdictReviewOf(builder), builder, read);
   }
 
   /**
@@ -1514,17 +1522,24 @@ export class Reviews {
    * verdict takes now: when that verdict was recorded, or once a task it
    * keeps a finding waiting on closed after it (`keptWaits`), when the newest
    * such close was, so the builder's result once that work landed returns
-   * even when its earlier answer to the wait already went. The verdict's
-   * time for any other verdict.
+   * even when its earlier answer to the wait already went. Only the closes
+   * `counts` takes, as those the builder read of (`verdictHeard`). The
+   * verdict's time for any other verdict.
    */
-  private answerSlot(review: TaskRecord | undefined, builder: TaskRecord): number | undefined {
+  private answerSlot(
+    review: TaskRecord | undefined,
+    builder: TaskRecord,
+    counts: (carrier: TaskRecord) => boolean = () => true,
+  ): number | undefined {
     const at = builder.delivery?.reviewedAt;
     if (!review || builder.delivery?.reviewVerdict !== "findings" || !at) return at;
     const own = (builder.delivery.liveValidation?.reviews ?? []).filter(
       (entry) => entry.reviewer === review.id,
     );
     const landed = keptWaits(this.options.tasks, builder.id, own).flatMap(({ carrier }) =>
-      TaskService.isClosed(carrier) && (carrier.closedAt ?? 0) > at ? [carrier.closedAt ?? 0] : [],
+      TaskService.isClosed(carrier) && (carrier.closedAt ?? 0) > at && counts(carrier)
+        ? [carrier.closedAt ?? 0]
+        : [],
     );
     return Math.max(at, ...landed);
   }

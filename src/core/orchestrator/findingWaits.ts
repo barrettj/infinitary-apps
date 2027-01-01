@@ -36,25 +36,30 @@ export const RESEND_AFTER_WAIT =
   "A finding whose fix went before a later record of yours kept it waiting on another task's work goes to the builder as auto-fix once more at this version once that wait is over, as when that task closed or the builder showed the cause is its own; the host refuses it after that";
 
 /**
+ * A move that carried a wait on to the task doing that work, and when the
+ * moved link began (`joined`) where it joined one that stood there already.
+ */
+type WaitMove = { at: number; from: string; to: string; joined?: number };
+
+/**
  * The moves that carried a wait of `waiterId`'s on to the task doing that
  * work, oldest first: each keeps when its link was written and names the
  * move on the waiter's timeline (`TaskLinkWrites.moveWait`), as a replaced
  * task's and an after-merge step's handover do.
  */
-function waitMoves(
-  tasks: TaskService,
-  waiterId: string,
-): { at: number; from: string; to: string }[] {
+function waitMoves(tasks: TaskService, waiterId: string): WaitMove[] {
   return tasks.eventsOfKinds(waiterId, ["unlinked"]).flatMap((event) => {
     const from = event.data?.fromId;
     const to = event.data?.movedTo;
-    return typeof from === "string" && typeof to === "string" ? [{ at: event.at, from, to }] : [];
+    const joined = event.data?.joined;
+    if (typeof from !== "string" || typeof to !== "string") return [];
+    return [{ at: event.at, from, to, ...(typeof joined === "number" ? { joined } : {}) }];
   });
 }
 
 /** The tasks a wait on `from` went through by `moves` made at or after `since`, `from` first. */
 function movedPath(
-  moves: readonly { at: number; from: string; to: string }[],
+  moves: readonly WaitMove[],
   from: string,
   since = Number.NEGATIVE_INFINITY,
 ): string[] {
@@ -67,8 +72,9 @@ function movedPath(
  * The task a wait named by `ref` is recorded on: the named task, or the one
  * carrying its work since it was replaced (INF-1826), and for `waiterId`'s
  * own wait the one its wait moved on to, as an after-merge step's handover
- * moves it with no replacement. A report's `waits_on` and a review
- * finding's `waitsOn` both resolve through it.
+ * moves it with no replacement - each in turn, in whatever order they came.
+ * A report's `waits_on` and a review finding's `waitsOn` both resolve
+ * through it.
  */
 export function waitTarget(
   tasks: TaskService,
@@ -77,10 +83,14 @@ export function waitTarget(
 ): { named: TaskRecord; carrier: TaskRecord } | undefined {
   const named = tasks.resolve(ref);
   if (!named) return undefined;
-  const end =
-    waiterId === undefined ? undefined : movedPath(waitMoves(tasks, waiterId), named.id).at(-1);
-  const moved = (end === undefined ? undefined : tasks.get(end)) ?? named;
-  return { named, carrier: tasks.graph.carrierOf(moved.id) ?? moved };
+  const moves = waiterId === undefined ? [] : waitMoves(tasks, waiterId);
+  let carrier = named;
+  for (const seen = new Set<string>(); !seen.has(carrier.id); ) {
+    seen.add(carrier.id);
+    const replaced = tasks.graph.carrierOf(carrier.id) ?? carrier;
+    carrier = tasks.get(movedPath(moves, replaced.id).at(-1) ?? replaced.id) ?? replaced;
+  }
+  return { named, carrier };
 }
 
 /** A `blocks` link a review's record wrote: the task it waits on and when the graph wrote it. */
@@ -92,7 +102,8 @@ export type LinkedWait = { task: string; at: number };
  * carried its wait on to the task doing that work (`waitMoves`), and matched
  * by when it was written, so a link anyone wrote again since is not one of
  * them, nor one a writer named again since, as a builder's report does
- * (`TaskDelivery.waitClaims`).
+ * (`TaskDelivery.waitClaims`), nor one another wait joined on its way
+ * unless that wait was the records' alone too.
  */
 export function madeWaitLinks(
   tasks: TaskService,
@@ -103,12 +114,27 @@ export function madeWaitLinks(
   const moves = waitMoves(tasks, ownerId);
   const claims = tasks.get(ownerId)?.delivery?.waitClaims ?? [];
   const links = tasks.graph.linksTo(ownerId).filter((link) => link.type === "blocks");
-  return made.flatMap(({ task, at }) => {
-    const path = movedPath(moves, task, at);
-    if (claims.some((claim) => claim.at >= at && path.includes(claim.task))) return [];
-    const id = path.at(-1);
-    const link = links.find((candidate) => candidate.fromId === id && candidate.createdAt === at);
-    return link ? [link] : [];
+  // Where `wait` stood just before the move at `index`.
+  const stood = (wait: LinkedWait, index: number) =>
+    movedPath(moves.slice(0, index), wait.task, wait.at).at(-1);
+  const alone = (wait: LinkedWait, seen: readonly LinkedWait[]): boolean => {
+    const path = movedPath(moves, wait.task, wait.at);
+    if (claims.some((claim) => claim.at >= wait.at && path.includes(claim.task))) return false;
+    return moves.every((move, index) => {
+      if (move.joined === undefined || move.at < wait.at || stood(wait, index) !== move.to)
+        return true;
+      const origin = made.find(
+        (other) => other.at === move.joined && stood(other, index) === move.from,
+      );
+      return origin !== undefined && (seen.includes(origin) || alone(origin, [...seen, origin]));
+    });
+  };
+  return made.flatMap((wait) => {
+    const id = movedPath(moves, wait.task, wait.at).at(-1);
+    const link = links.find(
+      (candidate) => candidate.fromId === id && candidate.createdAt === wait.at,
+    );
+    return link && alone(wait, [wait]) ? [link] : [];
   });
 }
 
@@ -143,10 +169,21 @@ export function keptWaits(
 }
 
 /**
- * A lane row's words as a brief: a prose row's text, or the words a brief
- * with the captain's pictures rides in beside them (`withAttachmentsKept`).
- * Its rewording (`fitWaitWords`) and a new conversation's recovery of its
- * brief (`CrewTurns`) read a brief through it.
+ * The lane row that carried `taskId`'s brief, as its `briefed` receipt names
+ * it (`TaskService.recordBrief`): the one row its rewording (`fitWaitWords`)
+ * and a new conversation's recovery of its brief (`CrewTurns`) read as the brief.
+ */
+export function briefRowOf(
+  tasks: Pick<TaskService, "eventsOfKinds">,
+  taskId: string,
+): number | undefined {
+  const row = tasks.eventsOfKinds(taskId, ["briefed"]).at(-1)?.data?.row;
+  return typeof row === "number" ? row : undefined;
+}
+
+/**
+ * A brief row's words: a prose row's text, or the words a brief with the
+ * captain's pictures rides in beside them (`withAttachmentsKept`).
  */
 export function briefWords(row: InboxRow | undefined): string | undefined {
   if (!row?.facts) return row?.text;
@@ -173,19 +210,21 @@ export function reviseBriefWords(
 }
 
 /**
- * A reviewer's card and reread handoffs, and its brief when it is delivered
- * again, with or without the captain's pictures (`briefWords`), worded for
- * the computer that takes them, at delivery (`keeps`, `keepsFindingWaits`):
- * its build may have changed since they were queued. A row reworded keeps
- * its place (`InboxStore.revise`); one a turn already holds stays as it is.
+ * A reviewer's card and reread handoffs, and its brief row (`briefRow`,
+ * `briefRowOf`) when it is delivered again, with or without the captain's
+ * pictures (`briefWords`), worded for the computer that takes them, at
+ * delivery (`keeps`, `keepsFindingWaits`): its build may have changed since
+ * they were queued. A row reworded keeps its place (`InboxStore.revise`);
+ * one a turn already holds stays as it is.
  */
 export function fitWaitWords(
   inbox: Pick<InboxStore, "revise">,
   rows: readonly InboxRow[],
   keeps: boolean,
+  briefRow?: number,
 ): InboxRow[] {
   return rows.map((row) => {
-    const words = briefWords(row);
+    const words = row.id === briefRow ? briefWords(row) : undefined;
     if (words !== undefined) {
       const fitted = fitBriefWaits(words, keeps);
       return fitted === words ? row : reviseBriefWords(inbox, row, fitted);

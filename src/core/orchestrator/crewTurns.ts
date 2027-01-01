@@ -39,7 +39,7 @@ import { CrewServing } from "./crewServing";
 import { CrewTurnReports } from "./crewTurnReports";
 import { isSignInFailure } from "./crewTurnSignIn";
 import { updatePauseLine } from "./crewUpdates";
-import { briefWords, reviseBriefWords } from "./findingWaits";
+import { briefRowOf, briefWords, reviseBriefWords } from "./findingWaits";
 import { HeldWords } from "./heldWords";
 import { recordInstall } from "./installRecord";
 import { type BriefPart, briefText } from "./intentBrief";
@@ -62,7 +62,6 @@ import { refusalsToStop } from "./refusalsToStop";
 import { implausibleReport } from "./reportPlausibility";
 import type { ReportSortResult } from "./reportSort";
 import { consentsClosed, filedFacts, ReportSorting } from "./reportSorting";
-import { fitBriefWaits } from "./reviewBrief";
 import { readTurnCommits } from "./turnCommits";
 import { refusedUnread, type ToldPrompt, tellAgain } from "./unreadPrompt";
 import { approvalLeftOut, boundLeftOut, endTurnLeftOut, releaseLeftOut } from "./useOnHold";
@@ -978,23 +977,18 @@ export class CrewTurns {
       if (recoverContext) {
         // Its words never reached a conversation that goes on: they go
         // again, due now, as the fresh conversation's first turn - all but
-        // the brief, which the restart's own words already serve whole. A
-        // brief reworded for the computer that took it is still that brief
-        // (`fitWaitWords`), and the captain's pictures it carries go again alone.
-        const brief = this.renewals.servedBrief(task.id);
-        const rows = inFlight.flatMap((id) => this.core.options.inbox.get(id) ?? []);
-        const briefs = rows.filter((row) => {
-          const words = briefWords(row);
-          return (
-            brief !== undefined &&
-            words !== undefined &&
-            fitBriefWaits(words, true) === fitBriefWaits(brief, true)
-          );
-        });
-        const told = briefs.flatMap((row) => (row.facts ? [] : [row.id]));
+        // the brief, the row its receipt names, which the restart's own words
+        // already serve whole; the captain's pictures it carries go again alone.
+        const briefRow = briefRowOf(this.core.options.tasks, task.id);
+        const brief =
+          briefRow !== undefined && inFlight.includes(briefRow)
+            ? this.core.options.inbox.get(briefRow)
+            : undefined;
+        const told = brief && !brief.facts ? [brief.id] : [];
         this.core.options.inbox.ack(told);
         this.core.options.inbox.reparkUndelivered(inFlight.filter((id) => !told.includes(id)));
-        for (const row of briefs) if (row.facts) reviseBriefWords(this.core.options.inbox, row, "");
+        if (brief?.facts && briefWords(brief) !== undefined)
+          reviseBriefWords(this.core.options.inbox, brief, "");
       } else if (overflowed) {
         // They are in the conversation that overflowed, and sending them
         // into it again only fails again: the first mate hears below.

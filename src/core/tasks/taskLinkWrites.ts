@@ -279,8 +279,9 @@ export class TaskLinkWrites {
     actor: TaskEventActor,
     at: number,
   ): boolean {
+    let joined = false;
     try {
-      const created = this.insertLink(
+      joined = !this.insertLink(
         next.fromId,
         next.toId,
         "blocks",
@@ -289,8 +290,6 @@ export class TaskLinkWrites {
         link.holdsMerge,
         link.createdAt,
       );
-      // The wait joins one that stands already: each writer's claim stays on it.
-      if (!created) this.claimWait(next.fromId, next.toId, at);
     } catch (caught) {
       if (caught instanceof TaskGraphRefusal) return false;
       throw caught;
@@ -305,7 +304,15 @@ export class TaskLinkWrites {
       actor,
       kind: "unlinked",
       text: englishOf(line),
-      data: { fromId: link.fromId, type: "blocks", movedTo, said: line },
+      // A wait that joins one standing there names when it began, so a
+      // review ends the joined link only while both waits were its own (`madeWaitLinks`).
+      data: {
+        fromId: link.fromId,
+        type: "blocks",
+        movedTo,
+        ...(joined ? { joined: link.createdAt } : {}),
+        said: line,
+      },
       ref: link.fromId,
       feed: false,
     });

@@ -321,6 +321,7 @@ The first one lets the full conversation go, keeps its file, and opens a fresh o
 The rows the failed turn held go again once,
 as the fresh conversation's first turn,
 except the brief's words,
+the row its `briefed` event names,
 which the restart already serves,
 so a brief that carries the captain's pictures goes again as its pictures alone;
 a failed turn that held only the brief still takes that turn.
