@@ -45,6 +45,7 @@ export const PUSH_CONDITION_CONFIRM = pushConditionConfirm(false);
  * wait on another task (`ReviewBriefFacts.noWaitsOn`).
  */
 function pushConditionConfirm(noWaitsOn: boolean): string {
+  // i18n-exempt: served to the reviewer crewmate in its brief, stays English
   const wait = noWaitsOn
     ? "do not record that finding: hand it to the first mate"
     : "keep that finding with the task's key in waitsOn";

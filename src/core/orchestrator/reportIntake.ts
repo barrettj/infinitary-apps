@@ -526,6 +526,7 @@ export class ReportIntake {
         sent: (once) => this.options.inbox.woken(builder.id, once),
       });
       // A reviewer whose computer drops waitsOn is told no way on through it.
+      // i18n-exempt: refusal served only to the reviewer crewmate
       const owned = keepsFindingWaits(this.options.machines, record.deviceId)
         ? "keep it instead with that task's key in waitsOn, which asks the captain nothing: the builder runs the check again once that work lands and never fixes it"
         : WAIT_TO_FIRST_MATE;

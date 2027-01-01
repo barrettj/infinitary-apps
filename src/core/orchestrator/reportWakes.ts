@@ -64,6 +64,22 @@ export type ReportFacts =
       noWaitsOn?: true;
     }
   | {
+      /**
+       * A review finding kept waiting on another open task's work
+       * (docs/delivery-rigor.md, "A finding that waits on other work"): the
+       * builder's one word of it per finding and task, since it asks no fix.
+       */
+      kind: "finding-waits";
+      /** The review that keeps it, by key. */
+      review: string;
+      /** The version the review read. */
+      head: string;
+      /** The finding as one line (`renderFinding`). */
+      finding: string;
+      /** The open task that owns its cause, by key and title. */
+      dependency: { key: string; title: string };
+    }
+  | {
       kind: "requested-response";
       requestId: string;
       responseId: string;
@@ -336,6 +352,7 @@ export const REVIEW_CARD_RULES = reviewCardRules(false);
  * finding goes to the first mate instead.
  */
 function reviewCardRules(noWaitsOn: boolean): string {
+  // i18n-exempt: served to the reviewer crewmate in its card handoff, stays English
   const owned = noWaitsOn
     ? "keep it off the card, and since this computer's Infinitary cannot keep that wait in a review record, name that task and the finding with needs_firstmate in your report."
     : "record that one in a new review record at this head with the task's key in waitsOn, and keep it off the card.";
@@ -765,9 +782,11 @@ export function outgrownFixRule(first: RoundLines): string {
  * finding's wait on another task (`keepsFindingWaits`).
  */
 function rereadRules(noWaitsOn: boolean): string {
+  // i18n-exempt: served to the reviewer crewmate in its handoff, stays English
   const owned = noWaitsOn
     ? `${WAIT_TO_FIRST_MATE}. Otherwise`
     : "keep that one with the task's key in waitsOn, which asks the captain nothing. Without waitsOn,";
+  // i18n-exempt: served to the reviewer crewmate in its handoff, stays English
   const settled = noWaitsOn
     ? "it goes to the first mate the same way."
     : "it keeps waitsOn the same way, since the builder runs the check again once that work lands and fixes none of it.";
@@ -822,12 +841,20 @@ function handoffNext(facts: Extract<ReportFacts, { kind: "review-handoff" }>): s
   return REVIEW_HANDOFF_NEXT[facts.stage];
 }
 
+/** A waiting finding's one word to its builder, in the crewmate's words. */
+function renderFindingWaits(facts: Extract<ReportFacts, { kind: "finding-waits" }>): string {
+  const { key, title } = facts.dependency;
+  // i18n-exempt: served to the crewmate as its steer, stays English
+  return `Your review ${facts.review} keeps this finding at ${facts.head} waiting on ${key} "${title}", the open task that owns its cause:\n${facts.finding}\nNo fix is asked of you for it. It holds your change until ${key}'s work lands, and you hear when ${key} closes: then bring your change up to date, run the check the finding names again and report its result, which returns to your review. If the cause is in your own change and not in ${key}'s work, report that now with what shows it: your report at this version returns to your review.`;
+}
+
 export const REPORT_WORDS: KindWords<ReportFacts> = {
   "review-handoff": (facts) => {
     const grown = facts.stage === "fix" ? grownFrom(facts.history, facts.lines) : undefined;
     // i18n-exempt: served to the crewmate in its handoff, stays English
     return `Host handoff from ${facts.from} at ${facts.head}: ${facts.excerpt}${facts.lines ? `\nThe host counted the whole change at ${facts.head}: ${roundLinesWords(facts.lines)}.` : ""}${facts.findings?.length ? `\n${facts.stage === "card" ? "Findings for the captain" : "Auto-fix findings"}:\n${facts.findings.map((line) => `- ${line}`).join("\n")}` : ""}${facts.history?.length ? `\n${renderReviewHistory(facts.history)}\n` : ""}\n${handoffNext(facts)}${grown ? `\n${outgrownFixRule(grown)}` : ""}`;
   },
+  "finding-waits": (facts) => renderFindingWaits(facts),
   "requested-response": (facts) =>
     `${REQUESTED_RESPONSE_OPENING}${facts.responseId} to request ${facts.requestId} for task ${facts.taskId}, submitted by task ${facts.contributorTask} (${facts.status}). Request: ${facts.question}\nResponse: ${facts.excerpt}\nThis is a saved response, independent of later reports and continuing work. Handling acknowledges delivery, not correctness. ${requestedResponseNext(facts)}`,
   "response-missing": (facts) =>
