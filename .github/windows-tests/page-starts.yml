@@ -3,9 +3,11 @@
 # a loopback HTTP listener, its Windows job and Windows' own process table,
 # stopped with its browser at the end of a crewmate's turn, after its shell
 # exits, and stopped directly with no turn running; a virtual environment's
-# python.exe from the machine's CPython, whose real interpreter goes too; and
-# what a shell that exited before its page answered left running. It writes
-# only throwaway folders under the runner account's temporary folder and ends
-# every program it starts.
+# python.exe from a CPython installed on the machine, found by its folders
+# without running any Python command, whose real interpreter goes too; and
+# what a shell that exited before its page answered left running, though the
+# app was slow to make its job. It writes only throwaway folders under the
+# runner account's temporary folder and ends every program it starts, by
+# its birth.
 name: Stop a page start's Node listener on Windows when its browser stops
 test: src/core/browser/pageStarts.windows.integration.test.ts

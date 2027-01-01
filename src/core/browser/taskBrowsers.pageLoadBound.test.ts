@@ -171,6 +171,7 @@ describe("a host step whose page never finishes loading (#1695)", () => {
           answers = true;
           return { kind: "answered", log: "/tasks/t1/temp/page-start.log" };
         },
+        stopRun: () => {},
         stopWithBrowser: () => {},
         turn: () => {},
         forget: () => {},

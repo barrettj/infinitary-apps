@@ -16,9 +16,10 @@ import { hostEnv } from "../hostEnv";
 import { killGroup } from "../jobs/jobManager";
 import { windowsBash } from "../pi/windowsBash";
 import { processRoots } from "../placed/processRoots";
-import { windowsJobs } from "../placed/windowsProcesses";
+import { type WindowsJobs, windowsJobs } from "../placed/windowsProcesses";
 import { hostPlatform } from "../platform";
 import { asTaskProgram } from "../taskPrograms";
+import { shellQuote } from "../terminalStep/wrapper";
 import { atUtilityQos } from "../utilityQos";
 import {
   type AnswerProbe,
@@ -82,6 +83,16 @@ type Running = {
 /** How often the host tries the address while a start runs. */
 const ANSWER_POLL_MS = 250;
 
+/**
+ * Ahead of a start's command on Windows: its shell waits for the host's
+ * line, which comes once the shell leads its job, so every program the
+ * command starts is born in that job, and a shell that exits at once
+ * cannot leave it unmade. The command's input then reads as empty, as
+ * before. With no line, as when the app ended first, nothing runs.
+ */
+// i18n-exempt: a shell line the app runs, never shown to a person.
+const WINDOWS_GATE = "IFS= read -r _ || exit 125; exec </dev/null";
+
 export type PageStartsOptions = {
   /** A task's own folder on this computer; a task with none keeps no start. */
   folderOf: (taskId: string) => string | undefined;
@@ -93,6 +104,8 @@ export type PageStartsOptions = {
   inside?: (taskId: string) => Promise<InsideLoopback | undefined>;
   /** The system it runs on (tests); absent reads this computer's. */
   platform?: NodeJS.Platform;
+  /** Where a start's shell leads its Windows job (tests); absent, the app's own. */
+  jobs?: Pick<WindowsJobs, "lead">;
 };
 
 export class PageStarts {
@@ -172,9 +185,13 @@ export class PageStarts {
       // Below the window's priority, first for the system's out-of-memory
       // killer on Linux, in a process group of its own, with the person's
       // environment and the folder the crewmate saved it in.
-      const words = ["-c", start.command];
-      // Windows starts no script by its name, so its Git Bash runs the one that goes inside.
-      const qos = atUtilityQos(sh, windows && enter ? [enter, ...words] : words);
+      // Windows starts no script by its name, so past the gate its Git Bash runs the one that goes inside.
+      const inside =
+        windows && enter
+          ? `exec "$BASH" ${shellQuote(enter)} -c ${shellQuote(start.command)}`
+          : start.command;
+      const script = windows ? `${WINDOWS_GATE}\n${inside}` : start.command;
+      const qos = atUtilityQos(sh, ["-c", script]);
       const command = asTaskProgram(qos.file, qos.args, platform, {
         owner: taskId,
         label: start.command,
@@ -185,7 +202,7 @@ export class PageStarts {
           env: hostEnv(),
           detached: true,
           windowsHide: true,
-          stdio: ["ignore", fd, fd],
+          stdio: [windows ? "pipe" : "ignore", fd, fd],
         });
       } finally {
         closeSync(fd);
@@ -197,7 +214,15 @@ export class PageStarts {
     const release = child.pid ? processRoots.add(child.pid, taskId, true) : () => undefined;
     // On Windows a job ends exactly the programs this start launched, even
     // after the shell itself exited, without taskkill /T's stale PID tree (#2088).
-    const led = windows && child.pid ? windowsJobs.lead(child.pid) : undefined;
+    const led =
+      windows && child.pid ? (this.options.jobs ?? windowsJobs).lead(child.pid) : undefined;
+    // Only now does the command run (`WINDOWS_GATE`); where Windows made no
+    // job it still runs, ended by taskkill /T as before. A shell already gone
+    // refuses the line, and its exit says how it ended.
+    if (windows) {
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end("\n");
+    }
     const probe = answerProbeOf(this.options, taskId);
     const run: Running = {
       child,
@@ -262,6 +287,11 @@ export class PageStarts {
     this.running.delete(taskId);
     run.settle({ kind: "stopped" });
     killGroup(run, signal);
+  }
+
+  /** Stop the start whose outcome this is, while it is still the task's; never a later one. */
+  stopRun(taskId: string, outcome: Promise<StartOutcome>): void {
+    if (this.running.get(taskId)?.outcome === outcome) this.stop(taskId);
   }
 
   /**

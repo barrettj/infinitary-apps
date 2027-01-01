@@ -86,9 +86,11 @@ export async function startBeforeOpen(input: {
   taskId: string;
   url: string | undefined;
   asked: NonNullable<BrowserNavigateInput["start"]>;
-  starts: Pick<PageStarts, "keep" | "run"> | undefined;
+  starts: Pick<PageStarts, "keep" | "run" | "stopRun"> | undefined;
   probe: AnswerProbe | undefined;
   cancelled?: () => boolean;
+  /** Whether the task's browser is open now, whose stop would stop what a start left. */
+  browserOpen: () => boolean;
 }): Promise<{ refused: string } | { next: string; started: boolean }> {
   const { asked, starts } = input;
   const target = input.url ? answerTarget(input.url) : undefined;
@@ -106,8 +108,13 @@ export async function startBeforeOpen(input: {
   );
   if (input.cancelled?.()) return { refused: "" };
   if (reading !== "refused") return { next: startWords.saved(start), started: false };
-  const outcome = await starts.run(input.taskId, start, target);
-  if (outcome.kind !== "answered") return { refused: startWords.failed(start, outcome) };
+  const running = starts.run(input.taskId, start, target);
+  const outcome = await running;
+  if (outcome.kind !== "answered") {
+    // With no browser whose stop would end it, what the failed start left stops now.
+    if (!input.browserOpen()) starts.stopRun(input.taskId, running);
+    return { refused: startWords.failed(start, outcome) };
+  }
   return { next: startWords.started(start, outcome.log), started: true };
 }
 

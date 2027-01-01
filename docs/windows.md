@@ -308,8 +308,8 @@ which keeps a task page's Node listener started by `--start` serving through a c
 then ends its job at the turn's end,
 and also ends it after its shell exits,
 the real interpreter a virtual environment's `python.exe` starts,
-from a CPython on the machine's search path,
-and what a shell that exited before its page answered left running ([task browser](task-browser.md),
+from a CPython installed on the machine, found by its folders without running any Python command,
+and what a shell that exited before its page answered left running, though the app was slow to make its job ([task browser](task-browser.md),
 "Starting a page again").
 Every job first unpacks Git for Windows' portable build,
 pinned by its SHA-256,

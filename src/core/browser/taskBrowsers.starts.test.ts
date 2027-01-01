@@ -59,6 +59,10 @@ function startsStandIn(): StartsStandIn {
       });
       return outcome.promise;
     },
+    stopRun: (taskId, outcome) => {
+      const run = runs.findIndex((each) => each.taskId === taskId && each.outcome === outcome);
+      calls.push(`stop run ${run} of ${taskId}`);
+    },
     stopWithBrowser: (taskId) => {
       waiting.delete(taskId);
       calls.push(`stop ${taskId}`);
@@ -145,6 +149,8 @@ describe("a crewmate's open with --start", () => {
     expect(done.text).toContain("it exited (code 1) before anything answered");
     expect(done.text).toContain(LOG);
     expect(pages).toEqual([]);
+    // No browser is left to stop what the failed start left, so that start stops now.
+    expect(starts.calls).toContain("stop run 0 of t1");
   });
 
   it("refuses --start for an address this computer does not serve, keeping nothing", async () => {

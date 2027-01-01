@@ -525,7 +525,15 @@ export class TaskBrowsers {
       // A saved start runs before the queue: the captain's moves never wait behind a build.
       const before =
         asked && !this.control.held(taskId)
-          ? await startBeforeOpen({ taskId, url: input.url, asked, starts, probe, cancelled })
+          ? await startBeforeOpen({
+              taskId,
+              url: input.url,
+              asked,
+              starts,
+              probe,
+              cancelled,
+              browserOpen: () => this.browsers.has(taskId),
+            })
           : undefined;
       if (off()) return browserPolicyRefusal();
       if (before && "refused" in before) return refused(before.refused);

@@ -147,7 +147,15 @@ export type TaskBrowsersOptions = {
    */
   starts?: Pick<
     PageStarts,
-    "keep" | "kept" | "starting" | "run" | "stopWithBrowser" | "turn" | "forget" | "stopAll"
+    | "keep"
+    | "kept"
+    | "starting"
+    | "run"
+    | "stopRun"
+    | "stopWithBrowser"
+    | "turn"
+    | "forget"
+    | "stopAll"
   >;
 };
 

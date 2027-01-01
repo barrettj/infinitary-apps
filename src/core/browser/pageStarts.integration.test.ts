@@ -231,6 +231,36 @@ describe("a page's saved start", () => {
     expect(readFileSync(join(folders, "t1", PAGE_START_LOG), "utf8")).toContain("cannot build");
   });
 
+  it("on Windows, runs its command only once its shell leads the start's job, with nothing to read", async () => {
+    const folders = scratchDir("infinitary-page-starts-");
+    const ran = join(folders, "ran");
+    let ranFirst: boolean | undefined;
+    const starts = new PageStarts({
+      folderOf: (taskId) => join(folders, taskId),
+      // A POSIX shell stands in for Git Bash, which runs the same lines.
+      platform: "win32",
+      enterOf: () => "/bin/sh",
+      jobs: {
+        // The app is slow to make the job: the command waits for it.
+        lead: () => {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+          ranFirst = existsSync(ran);
+          return undefined;
+        },
+      },
+    });
+    started.push(starts);
+    const port = await freePort();
+    const target = answerTarget(`http://127.0.0.1:${port}/`);
+    if (!target) throw new Error("no target");
+    const command = `read -r line; printf '[%s]' "$line" > ${JSON.stringify(ran)}; exit 3`;
+    const outcome = await starts.run("t1", startFor(port, command, 20_000, folders), target);
+    expect(ranFirst).toBe(false);
+    expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
+    // The host's line opened the gate alone: the command's own input is empty.
+    expect(readFileSync(ran, "utf8")).toBe("[]");
+  });
+
   it("fails at once, saying why, when its folder is gone, and starts again once it is fixed", async () => {
     const folders = scratchDir("infinitary-page-starts-");
     const starts = startsIn(folders);
