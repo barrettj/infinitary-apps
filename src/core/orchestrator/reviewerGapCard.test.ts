@@ -84,6 +84,7 @@ function waitingBrowser() {
   let generation = 2;
   let control: "waiting" | "captain" | undefined;
   let updated = true;
+  let newsLags = false;
   const withdraw = vi.fn(async (_task: string, handle: { session: string; generation: number }) => {
     if (!updated)
       return {
@@ -102,7 +103,7 @@ function waitingBrowser() {
       state: "open",
       session: "run-1",
       generation,
-      ...(control ? { control } : {}),
+      ...(control && !(newsLags && control === "waiting") ? { control } : {}),
     }),
     withCaptain: () => false,
     requestHelp: vi.fn(async () => {
@@ -137,6 +138,10 @@ function waitingBrowser() {
     /** It runs on a computer whose Infinitary takes no request back. */
     notUpdated: () => {
       updated = false;
+    },
+    /** Its computer's news that it waits has not reached the home yet. */
+    newsLags: () => {
+      newsLags = true;
     },
   };
 }
@@ -817,44 +822,58 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     expect(refusal).not.toContain(browserCommand("withdraw"));
   });
 
-  it("tells its reviewer how to take back the request when the browser's computer keeps it", async () => {
-    const { browsers, letGo, withdraw, waiting: browserWaits, notUpdated } = waitingBrowser();
-    notUpdated();
-    const h = await reviewingGaps({ browsers });
-    const waiting = h.show({
-      ...card,
-      title: "Sign in to the gateway console, then proceed without its check?",
-      browserHandoff: {
-        site: "console.gateway.example",
-        reason: "The console needs your account to show the model list",
-        after: "read the approved model list",
-      },
-      actions: [
-        ACCEPT,
-        {
-          id: "sign-in",
-          label: "Open browser and sign in",
-          effect: { kind: "open", target: "browser" },
+  it.each([
+    ["as waiting", false],
+    ["as its own, before news of the pause arrives", true],
+  ])(
+    "tells its reviewer how to take back the request its browser's computer keeps, read %s",
+    async (_read, lags) => {
+      const {
+        browsers,
+        letGo,
+        withdraw,
+        waiting: browserWaits,
+        notUpdated,
+        newsLags,
+      } = waitingBrowser();
+      notUpdated();
+      if (lags) newsLags();
+      const h = await reviewingGaps({ browsers });
+      const waiting = h.show({
+        ...card,
+        title: "Sign in to the gateway console, then proceed without its check?",
+        browserHandoff: {
+          site: "console.gateway.example",
+          reason: "The console needs your account to show the model list",
+          after: "read the approved model list",
         },
-      ],
-      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
-    });
-    await vi.waitFor(() => expect(browsers.requestHelp).toHaveBeenCalledTimes(1));
-    await h.specs[0]?.onCard?.({
-      ...card,
-      id: "own-gap",
-      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
-    });
-    letGo();
-    const refusal = await waiting.then(String, (error: Error) => error.message);
-    expect(refusal).toContain(`${GAP_IDS[0]} is already asked on card`);
-    expect(withdraw).toHaveBeenCalledWith(h.reviewId, { session: "run-1", generation: 2 });
-    expect(browserWaits()).toBe(true);
-    // No card shows its request, so the reviewer is told how to take it back.
-    expect(refusal).toContain(
-      `Your browser still waits on the captain for this card's request, which nobody will see: ${browserCommand("withdraw")} takes it back`,
-    );
-  });
+        actions: [
+          ACCEPT,
+          {
+            id: "sign-in",
+            label: "Open browser and sign in",
+            effect: { kind: "open", target: "browser" },
+          },
+        ],
+        validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+      });
+      await vi.waitFor(() => expect(browsers.requestHelp).toHaveBeenCalledTimes(1));
+      await h.specs[0]?.onCard?.({
+        ...card,
+        id: "own-gap",
+        validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+      });
+      letGo();
+      const refusal = await waiting.then(String, (error: Error) => error.message);
+      expect(refusal).toContain(`${GAP_IDS[0]} is already asked on card`);
+      expect(withdraw).toHaveBeenCalledWith(h.reviewId, { session: "run-1", generation: 2 });
+      expect(browserWaits()).toBe(true);
+      // No card shows its request, so the reviewer is told how to take it back.
+      expect(refusal).toContain(
+        `The captain will not see this card, so do not wait on it. If your browser commands still say the browser is paused for the captain's help, and no other card of yours asks the captain to take it, ${browserCommand("withdraw")} takes this card's request back`,
+      );
+    },
+  );
 
   it("names no withdrawal for a browser the captain took while its refused gap card waited", async () => {
     const { browsers, letGo, withdraw, captainTakes } = waitingBrowser();
