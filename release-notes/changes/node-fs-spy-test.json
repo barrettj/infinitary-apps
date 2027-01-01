@@ -1,0 +1,9 @@
+{
+  "entries": [],
+  "exclusions": [
+    {
+      "id": "node-fs-spy-test",
+      "reason": "Internal: the filesystem spy regression test works across supported Node releases. The app is unchanged."
+    }
+  ]
+}

@@ -845,7 +845,7 @@ describe("shared-code process-state guard", () => {
     );
     expect(run.status).toBe(1);
     expect(run.output).toContain("isolatedUnit");
-    expect(run.output).toContain('"fs.ReadStream.prototype.open"');
+    expect(run.output).toContain('"fs.ReadStream.prototype.close"');
   }, 120_000);
 
   // A crew computer's shell already holds the value the Claude SDK writes on import
