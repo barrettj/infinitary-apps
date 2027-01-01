@@ -875,6 +875,46 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     },
   );
 
+  it("tells its reviewer how to take back a request it asked again before the home heard its withdrawal", async () => {
+    const { browsers, letGo, withdraw, waitsAgain } = waitingBrowser();
+    const h = await reviewingGaps({ browsers });
+    // The reviewer withdrew an earlier request there, and the home still
+    // reads the browser as waiting on it.
+    waitsAgain();
+    const waiting = h.show({
+      ...card,
+      title: "Sign in to the gateway console, then proceed without its check?",
+      browserHandoff: {
+        site: "console.gateway.example",
+        reason: "The console needs your account to show the model list",
+        after: "read the approved model list",
+      },
+      actions: [
+        ACCEPT,
+        {
+          id: "sign-in",
+          label: "Open browser and sign in",
+          effect: { kind: "open", target: "browser" },
+        },
+      ],
+      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+    });
+    await vi.waitFor(() => expect(browsers.requestHelp).toHaveBeenCalledTimes(1));
+    await h.specs[0]?.onCard?.({
+      ...card,
+      id: "own-gap",
+      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+    });
+    letGo();
+    const refusal = await waiting.then(String, (error: Error) => error.message);
+    expect(refusal).toContain(`${GAP_IDS[0]} is already asked on card`);
+    // A pause this card may not have made is not taken back on its own.
+    expect(withdraw).not.toHaveBeenCalled();
+    expect(refusal).toContain(
+      `The captain will not see this card, so do not wait on it. If your browser commands still say the browser is paused for the captain's help, and no other card of yours asks the captain to take it, ${browserCommand("withdraw")} takes this card's request back`,
+    );
+  });
+
   it("names no withdrawal for a browser the captain took while its refused gap card waited", async () => {
     const { browsers, letGo, withdraw, captainTakes } = waitingBrowser();
     const h = await reviewingGaps({ browsers });
