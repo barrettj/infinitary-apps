@@ -402,11 +402,16 @@ it("guards local lane selection before Playwright can run extra journeys", () =>
     [["--grep", "--no-deps", application], "Add --no-deps"],
     [["--grep", "--list", application], "Add --no-deps"],
     [["--", application, desktop], "Full end-to-end runs are CI-only"],
+    [["-j4", application, desktop], "Run desktop specs separately"],
+    // A desktop journey's bare name that also matches installed-devices.spec.ts.
+    [["devices.spec.ts"], "Run desktop specs separately"],
+    [["tests/renderer/detailsReveal.spec.ts"], "Add --no-deps"],
   ] as const) {
     const result = run([...args]);
-    expect.soft(result.status, result.stdout + result.stderr).toBe(1);
-    expect.soft(result.stderr).toContain(message);
-    expect.soft(result.stdout).not.toContain("Running ");
+    const output = `${args.join(" ")}\n${result.stdout}${result.stderr}`;
+    expect.soft(result.status, output).toBe(1);
+    expect.soft(result.stderr, output).toContain(message);
+    expect.soft(result.stdout, output).not.toContain("Running ");
   }
   for (const [args, name] of [
     [["--no-deps", application], "phase0-guardrails.spec.ts"],

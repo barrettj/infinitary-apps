@@ -3,11 +3,10 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
-  APPLICATION_SUITES,
   E2E_MAX_WORKERS,
   FAR_LINUX_JOURNEYS,
+  isParallelJourney,
   PROJECT_MAC_JOURNEYS,
-  RENDERER_SUITES,
 } from "../tests/e2e/lanes.ts";
 import { MAC_ONLY_TAG } from "../tests/e2e/tags.ts";
 import { needsMac } from "../tests/lint/e2eMacTag.ts";
@@ -25,7 +24,6 @@ export const JOURNEY_BUDGET_MS = 6 * 60 * 1000;
 export const SMALL_BIN_MS = 2 * 60 * 1000;
 /** The PC's self-hosted Linux places, five at once (INF-1720's plan). */
 export const LINUX_PLACES = 5;
-const parallel = new Set([...APPLICATION_SUITES, ...RENDERER_SUITES].map((file) => basename(file)));
 const farLinux = new Set(FAR_LINUX_JOURNEYS);
 const projectMac = new Set(PROJECT_MAC_JOURNEYS);
 /**
@@ -36,7 +34,7 @@ const projectMac = new Set(PROJECT_MAC_JOURNEYS);
 export const onProjectMac = (mac: readonly string[]): boolean =>
   mac.some((file) => projectMac.has(basename(file)));
 export const laneOf = (file: string): "parallel" | "desktop" =>
-  parallel.has(basename(file)) ? "parallel" : "desktop";
+  isParallelJourney(file) ? "parallel" : "desktop";
 
 export type ReportSuite = {
   file?: string;

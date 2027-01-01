@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 import { ciModeRefusal } from "./scripts/checks-mode.ts";
@@ -8,6 +8,7 @@ import { ciModeRefusal } from "./scripts/checks-mode.ts";
 // compiler, so none of them reaches the message catalog (src/shared/loadCommand.ts).
 import { ciJourneyWorkers, LOCAL_JOURNEY_WORKERS } from "./scripts/heavy-run-place.ts";
 import { jobCores, jobMemory } from "./scripts/job-cores.ts";
+import { laneFiles } from "./scripts/journey-groups.ts";
 import { nodeFloorRefusal } from "./scripts/node-floor.ts";
 // Each worker reloads this config, so each starts the load clock its waits run on (INF-1083).
 import "./tests/helpers/budgets";
@@ -16,6 +17,8 @@ import { runDir } from "./tests/e2e/runEvidence";
 
 const tooOld = nodeFloorRefusal();
 if (tooOld) throw new Error(tooOld);
+
+const root = fileURLToPath(new URL(".", import.meta.url));
 
 // Only the CLI runner has the selection arguments; workers reload this config.
 // Listing is discovery, not execution (tests/e2e-lanes.test.ts uses it locally).
@@ -46,8 +49,9 @@ if (process.argv[2] === "test" && !process.env.CI) {
       value = value === "project" ? "projects" : undefined;
     } else if (arg.startsWith("-")) {
       if (flags.has(arg)) enabledFlags.add(arg);
+      // An attached short value, such as -j4, completes its option as --workers=4 would.
       value =
-        flags.has(arg) || arg.includes("=")
+        flags.has(arg) || arg.includes("=") || /^-[^-]./.test(arg)
           ? undefined
           : arg === "--project"
             ? "project"
@@ -72,8 +76,17 @@ if (process.argv[2] === "test" && !process.env.CI) {
           "(add --no-deps for styles, renderer and application specs).",
       );
     }
-    const parallel = files.filter(isParallelJourney);
-    if (parallel.length && parallel.length !== files.length) {
+    // Playwright reads each filter as a case-insensitive pattern over full paths, so a bare
+    // devices.spec.ts also selects the application lane's installed-devices.spec.ts.
+    const patterns = filters.map((arg) => new RegExp(arg.replace(/:\d+(?::\d+)?$/, ""), "i"));
+    const selected = [
+      ...files,
+      ...[...laneFiles("parallel"), ...laneFiles("desktop")].filter((file) =>
+        patterns.some((pattern) => pattern.test(resolve(root, file))),
+      ),
+    ];
+    const parallel = selected.filter(isParallelJourney);
+    if (parallel.length && parallel.length !== selected.length) {
       throw new Error(
         "Run desktop specs separately from styles, renderer and application specs. " +
           "Run the parallel specs first with --no-deps, then run the desktop specs on their own.",
@@ -90,7 +103,7 @@ if (process.argv[2] === "test" && !process.env.CI) {
     const refusal = ciModeRefusal("journeys", process.env, process.cwd(), args);
     if (
       refusal &&
-      files.some(
+      selected.some(
         (file) => spawnSync("git", ["ls-files", "--error-unmatch", "--", file]).status === 0,
       )
     ) {
@@ -111,11 +124,7 @@ function laneTag(tag: string | undefined): RegExp | undefined {
 const run = runDir();
 // `--last-failed` reads the working copy's last run, which no longer shares
 // the new run's output directory.
-process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE ??= join(
-  fileURLToPath(new URL(".", import.meta.url)),
-  "test-results",
-  ".last-run.json",
-);
+process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE ??= join(root, "test-results", ".last-run.json");
 
 export default defineConfig({
   testDir: "tests/e2e",
