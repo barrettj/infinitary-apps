@@ -693,14 +693,18 @@ export class CardActions {
     // asks about its builder's gaps, kept on the builder (INA-30).
     const validationOn = validationDecision ? associated?.id : undefined;
     if (validationDecision) {
-      if (
-        !associated?.delivery?.liveValidation?.permissions.some(
-          (item) =>
-            item.state === "requested" &&
-            item.decision?.card === card.id &&
-            item.decision.offer === card.offerId,
-        )
-      ) {
+      const waiting = (associated?.delivery?.liveValidation?.permissions ?? []).filter(
+        (item) => item.state === "requested" && item.decision?.card === card.id,
+      );
+      // A revision waiting behind the version the captain sees binds its
+      // requests to its own offer at once, so a request that left the
+      // shown list leaves its click only the rest, and deciding those alone
+      // could read an unticked row as the one approval: the shown offer is
+      // decided whole or not at all.
+      const split =
+        this.core.cards.get(card.id)?.offerId !== card.offerId &&
+        waiting.some((item) => item.decision?.offer !== card.offerId);
+      if (split || !waiting.some((item) => item.decision?.offer === card.offerId)) {
         this.core.cards.showOpenCard(card.id);
         throw new CardChoiceUnavailableError("action-changed");
       }

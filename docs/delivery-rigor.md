@@ -986,6 +986,7 @@ The host never infers a stop from a wait on the captain and keeps no round count
    The app defines no size scale and checks no size: sizes and reasons ride the finding's text.
    The builder's next report names its open review, that review's last verdict and the head it read (`review` on the `report` wake).
    When that report brings a new committed head, evidence revision or validation state, or follows the captain's answer on the reviewer's own card since its verdict, the host returns it directly to the same reviewer, once per assignment.
+   A turn running at the captain's click keeps that answer's handoff queued behind it, so its report returns as if no answer came (`Reviews.returnToReview`).
    An answer to a permission the reviewer asked for itself is the exception: it returns nothing, since the reviewer already has it.
    An effect's lifecycle records (started, succeeded, failed or unknown) are no new validation state, so they return nothing, while a new effect request, a new proof run and the captain's answer still return, except a run the proof read holds, which returns nothing at the version the reviewer already read unless an effect asked at that version waits for its clearance (`proofReadHold`).
    A report naming a check-back, or a turn's closing words while the builder's work still moves, returns nothing to the reviewer, even with a new commit, since its work still runs; the builder's next report without one returns its newest version once.
@@ -2182,9 +2183,13 @@ After the first mate's card it hears that in a notice of its own (`validation-ga
 After the reviewer's card it hears it once, in the one review handoff that carries the captain's choice (`review-handoff` with `gaps`),
 which asks for no code change:
 while the review is open the builder reports without pushing and the host returns that report to the reviewer, even before the review's first verdict (`Reviews.returnToReview`);
-once the review has closed it goes on with its brief's next step.
+before that verdict only the report of a turn that took the handoff returns,
+since a turn running at the click keeps the handoff queued behind it.
+Once the review has closed it goes on with its brief's next step.
 A click the host refuses tells it to ask about the current gap on its own card.
 While a card's author's turn holds a newer version back, the version the captain still sees keeps asking what it asked (`stackAsks`).
+Its click is refused while that newer version took some of its requests, gaps or checks, to its own offer:
+the click decides the list the captain sees whole or not at all (`CardActions`).
 A gap is asked on one card at a time:
 while a card still up offers a gap's approval,
 the host refuses that gap on any other card,
