@@ -1580,12 +1580,18 @@ export class Reviews {
     heard: number | undefined,
   ): Promise<ReviewReturn> {
     const opened = this.openReviewOf(reported.id);
-    // Both read before the first await, while the builder's next turn cannot
-    // yet have taken a handoff this report's turn left queued.
+    // What this report can answer is read before the first await: the
+    // captain may click meanwhile, and the builder's next turn may take a
+    // handoff this report's turn left queued. Either answer is the next
+    // report's, never this one's.
     const choiceHeard = !this.choiceUnheard(reported.id);
     const gapAnswer =
       opened && !reported.delivery?.reviewedAt && choiceHeard
         ? this.gapAnswerBeforeVerdict(opened, reported)
+        : undefined;
+    const answerHeard =
+      opened && choiceHeard
+        ? besidesPermissions(this.options.tasks.timeline(opened.id)).findLast(isCaptainAnswer)
         : undefined;
     if (!opened || (!reported.delivery?.reviewedAt && !gapAnswer)) return "none";
     if (reported.status === "active" && reported.backlogSince != null) return "backlog";
@@ -1619,11 +1625,10 @@ export class Reviews {
     // reached the reviewer when it was given. A report the builder wrote
     // before taking that choice returns as if no answer came.
     const read = this.lastRead(review, builder);
-    const answered = choiceHeard
-      ? besidesPermissions(this.options.tasks.timeline(review.id)).findLast(
-          (event) => isCaptainAnswer(event) && event.at > (builder.delivery?.reviewedAt ?? 0),
-        )
-      : undefined;
+    const answered =
+      review.id === opened.id && answerHeard && answerHeard.at > (builder.delivery?.reviewedAt ?? 0)
+        ? answerHeard
+        : undefined;
     // What the last verdict read: a card or reply turn takes the builder's
     // newest commit and evidence as its assignment without reading them.
     const unchanged =
