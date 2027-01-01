@@ -180,10 +180,15 @@ describe("a page's saved start", () => {
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
     const start = startFor(port, serverCommand(port), 20_000, folders);
-    expect((await starts.run("t1", start, target)).kind).toBe("answered");
-    // The browser stops while a turn runs: the build is left alone.
+    const running = starts.run("t1", start, target);
+    expect((await running).kind).toBe("answered");
+    // The browser stops while a turn runs: the build is left alone, and so
+    // does a stop of this very start, as a failed open with no browser asks.
     starts.turn("t1", true, true);
     starts.stopWithBrowser("t1");
+    starts.stopRun("t1", running);
+    // Long enough for a stop's signal to have ended the build.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(await probeLoopback("127.0.0.1", port)).toBe("answered");
     // The browser opened again before the turn ended: the build keeps running.
     starts.turn("t1", false, true);

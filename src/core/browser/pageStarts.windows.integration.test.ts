@@ -1,8 +1,9 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { basename, delimiter, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { processRoots } from "../placed/processRoots";
 import {
@@ -10,6 +11,7 @@ import {
   readWindowsImages,
   readWindowsTable,
   type WindowsJobs,
+  windowsBirth,
   windowsJobs,
 } from "../placed/windowsProcesses";
 import { answerTarget, probeLoopback } from "./pageAnswers";
@@ -35,22 +37,28 @@ const WAIT_MS = 30_000;
 const SLOW_LEAD_MS = 3_000;
 const windows = process.platform === "win32";
 const NODE = basename(process.execPath).toLowerCase();
+/** How long a fixture runs at most, past every case's time limit, should no stop or cleanup reach it. */
+const FIXTURE_LIFETIME_MS = 180_000;
+const KOFFI = createRequire(import.meta.url).resolve("koffi");
 const started: PageStarts[] = [];
 const decoys: ChildProcess[] = [];
-/** A program a case started, by its number and its birth, which no later program under that number shares. */
-type Program = { pid: number; started: string };
-const owned: Program[] = [];
-let caseBegan = 0;
-
-beforeEach(() => {
-  caseBegan = Date.now();
-});
+/**
+ * A fixture program by its number and its birth, as it read them of itself,
+ * which no later program under that number shares.
+ */
+type Program = { pid: number; started: string; created: bigint };
+/**
+ * Where each fixture of the running case writes who it is, kept before it
+ * starts, so the cleanup ends it whatever the case's assertions found.
+ */
+const idFiles: string[] = [];
 
 afterEach(() => {
   for (const starts of started.splice(0)) starts.stopAll();
   for (const decoy of decoys.splice(0)) decoy.kill();
-  // By birth: a number Windows gave another program since is left alone.
-  for (const program of owned.splice(0)) endWindowsRun(program.pid, program.started);
+  // By the birth each fixture read of itself: a number Windows gave another program since is left alone.
+  for (const file of idFiles.splice(0))
+    for (const program of programsIn(file)) endWindowsRun(program.pid, program.started);
 });
 
 function startsIn(folders: string, jobs?: Pick<WindowsJobs, "lead">): PageStarts {
@@ -104,42 +112,107 @@ function backgroundServerCommand(server: string, readyFile: string, releaseShell
   return `${quoted(process.execPath)} ${quoted(server)} & while [ ! -f ${quoted(readyFile)} ]; do sleep 0.05; done; while [ ! -f ${quoted(releaseShell)} ]; do sleep 0.05; done`;
 }
 
+/** Where the fixture `name` will write who it is, kept for the cleanup before it starts. */
+function idFileFor(folders: string, name: string): string {
+  const file = join(folders, `${name}.id`);
+  idFiles.push(file);
+  return file;
+}
+
 /**
- * A server script that reads the page's content once when it starts and
- * serves that response on the loopback port, writing its own PID and, when
- * asked, a ready file once it listens.
+ * A Node fixture's script: it first writes its own number and its creation
+ * time, as Windows keeps them, to `idFile`, whole by a rename, then runs
+ * `body`, and ends itself once its lifetime is up.
  */
-function writeServer(
-  folders: string,
-  port: number,
-  page: string,
-  pidFile: string,
-  readyFile?: string,
-): string {
-  const script = join(folders, `server-${port}.cjs`);
+function nodeFixture(folders: string, name: string, idFile: string, body: string): string {
+  const script = join(folders, `${name}.cjs`);
+  const part = `${idFile}.part`;
   writeFileSync(
     script,
-    `const fs = require("node:fs");\nconst http = require("node:http");\nconst body = fs.readFileSync(${JSON.stringify(page)}, "utf8");\nconst ready = ${JSON.stringify(readyFile ?? null)};\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nhttp.createServer((q, s) => s.end(body)).listen(${port}, "127.0.0.1", () => {\n  console.log("listening");\n  if (ready) fs.writeFileSync(ready, "");\n});\n`,
+    [
+      `const fs = require("node:fs");`,
+      `const kernel32 = require(${JSON.stringify(KOFFI)}).load("kernel32.dll");`,
+      `const self = kernel32.func("void * __stdcall GetCurrentProcess()")();`,
+      `const times = kernel32.func("int32_t __stdcall GetProcessTimes(void *process, _Out_ void *created, _Out_ void *exited, _Out_ void *kernel, _Out_ void *user)");`,
+      "const created = Buffer.alloc(8);",
+      `if (!times(self, created, Buffer.alloc(8), Buffer.alloc(8), Buffer.alloc(8))) throw new Error("no creation time");`,
+      `fs.writeFileSync(${JSON.stringify(part)}, \`\${process.pid} \${created.readBigInt64LE(0)}\`);`,
+      `fs.renameSync(${JSON.stringify(part)}, ${JSON.stringify(idFile)});`,
+      `setTimeout(() => process.exit(0), ${FIXTURE_LIFETIME_MS});`,
+      body,
+      "",
+    ].join("\n"),
   );
   return bashPath(script);
 }
 
 /**
- * The program under `pid`, checked as this case's own before the cleanup
- * keeps it: running now as `image`, born since the case began.
+ * A server fixture that reads the page's content once when it starts and
+ * serves that response on the loopback port, writing, when asked, a ready
+ * file once it listens.
  */
-function own(pid: number, image: string): Program {
-  const row = readWindowsTable()?.find((each) => each.pid === pid && !each.exited);
-  expect(row, `no program ${pid} runs`).toBeDefined();
-  expect(
-    readWindowsImages()
-      ?.find((each) => each.pid === pid)
-      ?.name.toLowerCase(),
-  ).toBe(image);
-  // The table's birth is at whole seconds at worst.
-  expect(row?.bornMs).toBeGreaterThanOrEqual(caseBegan - 2_000);
-  const program = { pid, started: row?.started ?? "" };
-  owned.push(program);
+function writeServer(
+  folders: string,
+  port: number,
+  page: string,
+  idFile: string,
+  readyFile?: string,
+): string {
+  return nodeFixture(
+    folders,
+    `server-${port}`,
+    idFile,
+    [
+      `const http = require("node:http");`,
+      `const body = fs.readFileSync(${JSON.stringify(page)}, "utf8");`,
+      `const ready = ${JSON.stringify(readyFile ?? null)};`,
+      `http.createServer((q, s) => s.end(body)).listen(${port}, "127.0.0.1", () => {`,
+      `  console.log("listening");`,
+      `  if (ready) fs.writeFileSync(ready, "");`,
+      "});",
+    ].join("\n"),
+  );
+}
+
+/** What a fixture wrote of itself, and of its launcher for the interpreter; nothing before it wrote. */
+function programsIn(file: string): Program[] {
+  const words = existsSync(file) ? readFileSync(file, "utf8").trim().split(/\s+/) : [];
+  const programs: Program[] = [];
+  for (let at = 0; at + 1 < words.length; at += 2) {
+    const pid = words[at] ?? "";
+    const created = words[at + 1] ?? "";
+    if (!/^\d+$/.test(pid) || !/^\d+$/.test(created)) continue;
+    programs.push({
+      pid: Number(pid),
+      started: windowsBirth(BigInt(created)),
+      created: BigInt(created),
+    });
+  }
+  return programs;
+}
+
+/**
+ * The programs a fixture wrote of itself, once it has, each running now as
+ * `image` under the birth it wrote: its own, never whatever program Windows
+ * holds under its number.
+ */
+async function fixtures(file: string, image: string, count: number): Promise<Program[]> {
+  await expect.poll(() => programsIn(file).length, { timeout: WAIT_MS }).toBe(count);
+  const programs = programsIn(file);
+  for (const program of programs) {
+    const name = readWindowsImages()
+      ?.find((each) => each.pid === program.pid)
+      ?.name.toLowerCase();
+    // Running under its birth after its name was read: the name was its own.
+    expect(running(program), `program ${program.pid} runs as it wrote`).toBe(true);
+    expect(name).toBe(image);
+  }
+  return programs;
+}
+
+async function fixture(file: string, image: string): Promise<Program> {
+  const [program] = await fixtures(file, image, 1);
+  if (!program) throw new Error(`nothing wrote ${file}`);
   return program;
 }
 
@@ -150,34 +223,17 @@ function running(program: Program): boolean | undefined {
   );
 }
 
-/** A Node program that writes its own PID to `pidFile` and runs until it is ended. */
-function writeIdle(folders: string, name: string, pidFile: string): string {
-  const script = join(folders, `${name}.cjs`);
-  writeFileSync(
-    script,
-    `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
-  );
-  return bashPath(script);
+/** A Node fixture that runs until it is ended or its lifetime is up. */
+function writeIdle(folders: string, name: string, idFile: string): string {
+  return nodeFixture(folders, name, idFile, "setInterval(() => {}, 1000);");
 }
 
-/** A Node program started outside every page start, which a stop must leave running. */
-function unrelated(): Program {
-  const decoy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-    stdio: "ignore",
-    windowsHide: true,
-  });
-  decoys.push(decoy);
-  return own(decoy.pid ?? 0, NODE);
-}
-
-/** The process number a program wrote, once it has written it. */
-async function pidIn(file: string): Promise<number> {
-  await expect
-    .poll(() => existsSync(file) && readFileSync(file, "utf8") !== "", {
-      timeout: WAIT_MS,
-    })
-    .toBe(true);
-  return Number(readFileSync(file, "utf8"));
+/** A Node fixture started outside every page start, which a stop must leave running. */
+async function unrelated(folders: string): Promise<Program> {
+  const idFile = idFileFor(folders, "decoy");
+  const script = writeIdle(folders, "decoy", idFile);
+  decoys.push(spawn(process.execPath, [script], { stdio: "ignore", windowsHide: true }));
+  return fixture(idFile, NODE);
 }
 
 /**
@@ -222,18 +278,18 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
     const page = join(folders, "page.txt");
-    const pidFile = join(folders, "server.pid");
+    const idFile = idFileFor(folders, "server");
     writeFileSync(page, "ok");
-    const server = writeServer(folders, port, page, pidFile);
+    const server = writeServer(folders, port, page, idFile);
     const command = `${bashQuote(bashPath(process.execPath))} ${bashQuote(server)}`;
     const start = startFor(port, command, folders);
     expect((await starts.run("t1", start, target)).kind).toBe("answered");
-    const listener = own(Number(readFileSync(pidFile, "utf8")), NODE);
+    const listener = await fixture(idFile, NODE);
     const rootPid = [...processRoots.read()].find(([, owner]) => owner === "t1")?.[0];
     expect(rootPid).toEqual(expect.any(Number));
     expect(windowsJobs.started(rootPid ?? 0)).toEqual(expect.any(String));
     // An unrelated program outside this start's job must survive the stop.
-    const decoy = unrelated();
+    const decoy = await unrelated(folders);
     // The browser stops while the crewmate's turn runs: the build lives through the turn.
     starts.turn("t1", true, true);
     starts.stopWithBrowser("t1");
@@ -258,15 +314,15 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
     const page = join(folders, "page.txt");
-    const pidFile = join(folders, "server.pid");
+    const idFile = idFileFor(folders, "server");
     const readyFile = join(folders, "ready");
     const releaseShell = join(folders, "release-shell");
     writeFileSync(page, "ok");
-    const server = writeServer(folders, port, page, pidFile, readyFile);
+    const server = writeServer(folders, port, page, idFile, readyFile);
     const command = backgroundServerCommand(server, readyFile, releaseShell);
     const start = startFor(port, command, folders);
     expect((await starts.run("t1", start, target)).kind).toBe("answered");
-    const listener = own(Number(readFileSync(pidFile, "utf8")), NODE);
+    const listener = await fixture(idFile, NODE);
     const rootPid = [...processRoots.read()].find(([, owner]) => owner === "t1")?.[0];
     expect(rootPid).toEqual(expect.any(Number));
     expect(running(listener)).toBe(true);
@@ -301,15 +357,15 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
     const page = join(folders, "page.txt");
-    const pidFile = join(folders, "server.pid");
+    const idFile = idFileFor(folders, "server");
     const readyFile = join(folders, "ready");
     const releaseShell = join(folders, "release-shell");
     writeFileSync(page, "ok");
-    const server = writeServer(folders, port, page, pidFile, readyFile);
+    const server = writeServer(folders, port, page, idFile, readyFile);
     const command = backgroundServerCommand(server, readyFile, releaseShell);
     const start = startFor(port, command, folders);
     expect((await starts.run("t1", start, target)).kind).toBe("answered");
-    const listener = own(Number(readFileSync(pidFile, "utf8")), NODE);
+    const listener = await fixture(idFile, NODE);
     const rootPid = [...processRoots.read()].find(([, owner]) => owner === "t1")?.[0];
     expect(rootPid).toEqual(expect.any(Number));
     // The shell exits while its listener keeps serving.
@@ -342,35 +398,57 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     const port = await freePort();
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
-    const pidFile = join(folders, "interpreter.pid");
+    const idFile = idFileFor(folders, "interpreter");
     const script = join(folders, "serve.py");
+    // The interpreter writes its own number and creation time, then its
+    // launcher's, whole by a rename, and ends itself once its lifetime is up.
     writeFileSync(
       script,
       [
-        "import http.server, os, sys",
+        "import ctypes, http.server, os, sys, threading",
+        "from ctypes import wintypes",
+        `timer = threading.Timer(${FIXTURE_LIFETIME_MS / 1000}, os._exit, (0,))`,
+        "timer.daemon = True",
+        "timer.start()",
+        "kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)",
+        "kernel32.GetCurrentProcess.restype = wintypes.HANDLE",
+        "kernel32.OpenProcess.restype = wintypes.HANDLE",
+        "kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)",
+        "kernel32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(ctypes.c_longlong),) * 4",
+        "kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)",
+        "def created(process):",
+        "    when, ignored = ctypes.c_longlong(), ctypes.c_longlong()",
+        "    if not kernel32.GetProcessTimes(process, ctypes.byref(when), ctypes.byref(ignored), ctypes.byref(ignored), ctypes.byref(ignored)):",
+        "        raise ctypes.WinError(ctypes.get_last_error())",
+        "    return when.value",
+        "launcher = kernel32.OpenProcess(0x1000, False, os.getppid())",
+        "if not launcher:",
+        "    raise ctypes.WinError(ctypes.get_last_error())",
+        "try:",
+        "    launched = created(launcher)",
+        "finally:",
+        "    kernel32.CloseHandle(launcher)",
+        "part = sys.argv[2] + '.part'",
+        "with open(part, 'w') as written:",
+        "    written.write(f'{os.getpid()} {created(kernel32.GetCurrentProcess())} {os.getppid()} {launched}')",
+        "os.replace(part, sys.argv[2])",
         "server = http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.SimpleHTTPRequestHandler)",
-        "open(sys.argv[2], 'w').write(f'{os.getpid()} {os.getppid()}')",
         "print('listening', flush=True)",
         "server.serve_forever()",
         "",
       ].join("\n"),
     );
     const python = bashQuote(bashPath(join(venv, "Scripts", "python.exe")));
-    const command = `${python} -I ${bashQuote(bashPath(script))} ${port} ${bashQuote(bashPath(pidFile))}`;
+    const command = `${python} -I ${bashQuote(bashPath(script))} ${port} ${bashQuote(bashPath(idFile))}`;
     expect((await starts.run("t1", startFor(port, command, folders), target)).kind).toBe(
       "answered",
     );
-    await expect
-      .poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").includes(" "), {
-        timeout: WAIT_MS,
-      })
-      .toBe(true);
-    const [serving = 0, parent = 0] = readFileSync(pidFile, "utf8").split(" ").map(Number);
+    const [interpreter, launcher] = await fixtures(idFile, "python.exe", 2);
+    if (!interpreter || !launcher) throw new Error("the interpreter wrote no launcher");
     // The venv's python.exe is a launcher that started the interpreter serving the page.
-    expect(parent).not.toBe(serving);
-    const interpreter = own(serving, "python.exe");
-    const launcher = own(parent, "python.exe");
-    const decoy = unrelated();
+    expect(launcher.pid).not.toBe(interpreter.pid);
+    expect(launcher.created).toBeLessThan(interpreter.created);
+    const decoy = await unrelated(folders);
     starts.stopWithBrowser("t1");
     await expect.poll(() => probeLoopback("127.0.0.1", port), { timeout: WAIT_MS }).toBe("refused");
     await expect.poll(() => running(interpreter), { timeout: WAIT_MS }).toBe(false);
@@ -385,35 +463,35 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
     const node = bashQuote(bashPath(process.execPath));
-    const leftFile = join(folders, "left.pid");
+    const leftFile = idFileFor(folders, "left");
     const left = `${node} ${bashQuote(writeIdle(folders, "left", leftFile))} & exit 3`;
     expect(await starts.run("t1", startFor(port, left, folders), target)).toMatchObject({
       kind: "failed",
       exit: 3,
     });
     expect(starts.starting("t1")).toBe(false);
-    const leftover = own(await pidIn(leftFile), NODE);
+    const leftover = await fixture(leftFile, NODE);
     // What the failed start left runs on until its browser stops, then goes.
     expect(running(leftover)).toBe(true);
     starts.stopWithBrowser("t1");
     await expect.poll(() => running(leftover), { timeout: WAIT_MS }).toBe(false);
     // Another such start fails, and the next start for the page runs afresh,
     // rather than answering with that failure, and ends what it left.
-    const againFile = join(folders, "again.pid");
+    const againFile = idFileFor(folders, "again");
     const again = `${node} ${bashQuote(writeIdle(folders, "again", againFile))} & exit 4`;
     expect(await starts.run("t1", startFor(port, again, folders), target)).toMatchObject({
       kind: "failed",
       exit: 4,
     });
-    const againLeft = own(await pidIn(againFile), NODE);
+    const againLeft = await fixture(againFile, NODE);
     expect(running(againLeft)).toBe(true);
     const page = join(folders, "page.txt");
-    const serverFile = join(folders, "server.pid");
+    const serverFile = idFileFor(folders, "server");
     writeFileSync(page, "ok");
     const server = writeServer(folders, port, page, serverFile);
     const serve = `${node} ${bashQuote(server)}`;
     expect((await starts.run("t1", startFor(port, serve, folders), target)).kind).toBe("answered");
-    own(await pidIn(serverFile), NODE);
+    await fixture(serverFile, NODE);
     await expect.poll(() => running(againLeft), { timeout: WAIT_MS }).toBe(false);
   });
 });

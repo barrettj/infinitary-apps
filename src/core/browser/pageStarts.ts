@@ -289,8 +289,13 @@ export class PageStarts {
     killGroup(run, signal);
   }
 
-  /** Stop the start whose outcome this is, while it is still the task's; never a later one. */
+  /**
+   * Stop the start whose outcome this is, while it is still the task's; never
+   * a later one. Where its browser stopped during a turn, it waits for that
+   * turn's end instead, as `stopWithBrowser` has it.
+   */
   stopRun(taskId: string, outcome: Promise<StartOutcome>): void {
+    if (this.afterTurn.has(taskId)) return;
     if (this.running.get(taskId)?.outcome === outcome) this.stop(taskId);
   }
 
