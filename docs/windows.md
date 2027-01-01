@@ -146,6 +146,9 @@ Those are a Pi crewmate's and the first mate's shell commands from their start, 
 - **Where it does not apply.**
   A coding Claude crewmate's client itself, an Antigravity crewmate's program and a hook lead no job on Windows, so they stay outside the crew job.
   A task page's start leads a job of its own outside the crew job, so stopping its browser ends exactly the programs it started, even after the shell that started them exited.
+  Its command runs only once that job holds its shell and every program the shell started,
+  all but the console host Windows starts outside every job (`WindowsJobs.holdsAll`);
+  otherwise the start fails without running it.
   The app's own reads, such as Antigravity's allowance, lead a job outside it.
   Where Windows refuses to make or limit any crew job, every command leads its own job alone, as before.
   A journey's isolated resources skip the crew job, so no journey's own app holds the machine's programs.

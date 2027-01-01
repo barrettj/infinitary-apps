@@ -251,8 +251,9 @@ describe("a page's saved start", () => {
         lead: () => {
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
           ranFirst = existsSync(ran);
-          return undefined;
+          return "win:1";
         },
+        holdsAll: () => true,
       },
     });
     started.push(starts);
@@ -265,6 +266,37 @@ describe("a page's saved start", () => {
     expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
     // The host's line opened the gate alone: the command's own input is empty.
     expect(readFileSync(ran, "utf8")).toBe("[]");
+  });
+
+  it("on Windows, runs nothing and fails, saying why, where its job would not hold its shell and all it started", async () => {
+    for (const jobs of [
+      // Windows made no job for the shell.
+      { lead: () => undefined, holdsAll: () => true },
+      // It made one, but a program the shell started is outside it.
+      { lead: () => "win:1", holdsAll: () => false },
+    ]) {
+      const folders = scratchDir("infinitary-page-starts-");
+      const starts = new PageStarts({
+        folderOf: (taskId) => join(folders, taskId),
+        // A POSIX shell stands in for Git Bash, which runs the same lines.
+        platform: "win32",
+        enterOf: () => "/bin/sh",
+        jobs,
+      });
+      started.push(starts);
+      const port = await freePort();
+      const target = answerTarget(`http://127.0.0.1:${port}/`);
+      if (!target) throw new Error("no target");
+      const ran = join(folders, "ran");
+      const log = join(folders, "t1", PAGE_START_LOG);
+      expect(
+        await starts.run("t1", startFor(port, `touch '${ran}'`, 20_000, folders), target),
+      ).toEqual({ kind: "failed", exit: null, log });
+      expect(readFileSync(log, "utf8")).toContain("Infinitary did not run this command");
+      // Its shell exits having run nothing.
+      await expect.poll(() => starts.starting("t1"), { timeout: 5_000 }).toBe(false);
+      expect(existsSync(ran)).toBe(false);
+    }
   });
 
   it("fails at once, saying why, when its folder is gone, and starts again once it is fixed", async () => {

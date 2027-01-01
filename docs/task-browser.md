@@ -1345,13 +1345,16 @@ When a check during an outage finds a start kept for that origin, the host runs 
 When the program exits before the address answers, or the wait runs out (the host then stops it), the outage's one wake goes to the crewmate with the command, its exit code or that the wait ran out, and the log's path, and the view says the crewmate was asked; the same outage runs it no more.
 A build the host started stops when its task's browser stops, for any reason (the captain's Stop browser, the crewmate's stop, or 30 minutes unused), unless a turn of its crewmate is running: then it is left alone, and it stops at that turn's end if the browser is still stopped (`PageStarts.stopWithBrowser`, `PageStarts.turn`).
 On Windows the build leads a Windows job of its own,
-and its shell runs the command only once it leads that job, so none of the programs it starts is born outside it,
+and its shell runs the command only once that job holds the shell and every program it started, so none of the programs it starts is born outside it,
 so that stop ends exactly the programs it started,
 a virtual environment's `python.exe` and the interpreter it starts among them,
 even after the shell that started them exited,
 whether the address answered first or the start failed,
 without `taskkill /T` reaching an unrelated program that reused a PID (`docs/windows.md`,
 "Task programs under one memory ceiling").
+Where Windows makes no such job, or the job does not hold them all, the shell runs nothing and exits,
+and the start fails at once with the reason in its log, as when its folder is gone,
+since a stop could not end what it would start.
 There a failed start whose shell left a program running keeps that program until the browser stops or the next start for the task runs;
 when no browser is open as the crewmate's open answers with that failure, the program stops then, since no browser is there to stop it (`startBeforeOpen`),
 unless the task's browser stopped during the crewmate's turn, when it stops at that turn's end as a running build does.
@@ -2738,6 +2741,7 @@ the owner-only kept file read again by a new run,
 a loopback server in the saved folder answering and stopped on request,
 a start that exits first with its code,
 a Windows start's command waiting until its shell leads its job and reading no input,
+and running nothing, saying why, where Windows made no job or the job would not hold the shell and all it started,
 and a wait that runs out stopping its group,
 and a start whose folder is gone failing at once with the reason in its log,
 the corrected start then running;

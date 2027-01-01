@@ -97,6 +97,9 @@ const JOB_OBJECT_MSG_EXIT_PROCESS = 7;
 const JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS = 8;
 /** `JOB_OBJECT_MSG_JOB_MEMORY_LIMIT`. */
 const JOB_OBJECT_MSG_MEMORY_REFUSED = 10;
+/** The image Windows' console host runs from, which Windows starts outside every job. */
+const CONSOLE_HOST = "conhost.exe";
+
 /** The crew job's key on the shared port; every other key is the leader of a task program's job. */
 const CREW_KEY = 0;
 /** The most messages one look reads, so a flood of short programs cannot hold the app. */
@@ -821,6 +824,39 @@ function joinStarted(job: Handle, leader: number): void {
   }
 }
 
+/**
+ * Whether a job holding `members` holds its leader `pid`, still the program
+ * born at `started`, and every program the leader started that still runs,
+ * by `rows`, a reading of Windows' table taken before `members`: a program
+ * born after that reading was born to one the job held, and so in it. The
+ * console host Windows starts for a console program (`consoleHosts`, each
+ * `conhost.exe`) leaves every job as it starts and runs nothing of the
+ * program's, so it alone may be outside.
+ */
+export function jobHoldsTree(
+  rows: readonly ProcessReading[],
+  members: readonly number[],
+  pid: number,
+  started: string,
+  consoleHosts: ReadonlySet<number>,
+): boolean {
+  if (rows.find((row) => row.pid === pid)?.started !== started) return false;
+  const inJob = new Set(members);
+  const children = new Map<number, number[]>();
+  // The table names no parent born after its child, so a later program under
+  // a parent's number adopts none of its children.
+  for (const row of rows) children.set(row.parent, [...(children.get(row.parent) ?? []), row.pid]);
+  const pending = [pid];
+  const seen = new Set<number>();
+  for (let each = pending.pop(); each !== undefined; each = pending.pop()) {
+    if (seen.has(each)) continue;
+    seen.add(each);
+    if (!inJob.has(each) && !consoleHosts.has(each)) return false;
+    pending.push(...(children.get(each) ?? []));
+  }
+  return true;
+}
+
 /** The task a task program's job runs for, and the words that name the program where the app has them. */
 export type CrewTask = { owner: string; label?: string };
 
@@ -1256,6 +1292,29 @@ export class WindowsJobs {
       if (system().terminateJob(held.handle, 1) === 0) return false;
       this.letGo(pid);
       return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Whether the job kept under `pid`, led by the program born at `started`,
+   * holds that leader and every program it started that still runs, read
+   * now; false where Windows answers neither, so a gap never reads as held.
+   */
+  holdsAll(pid: number, started: string): boolean {
+    const held = this.jobs.get(pid);
+    if (held?.started !== started) return false;
+    try {
+      const buffer = systemInformationBuffer();
+      const rows = buffer && processesFromSystemInformation(buffer);
+      const images = buffer && imagesFromSystemInformation(buffer, koffi.address(buffer));
+      const members = rows && images && jobMembers(held.handle);
+      if (!rows || !images || !members) return false;
+      const consoleHosts = new Set(
+        images.filter((image) => image.name.toLowerCase() === CONSOLE_HOST).map(({ pid }) => pid),
+      );
+      return jobHoldsTree(rows, members, pid, started, consoleHosts);
     } catch {
       return false;
     }

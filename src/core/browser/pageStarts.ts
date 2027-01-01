@@ -85,13 +85,19 @@ const ANSWER_POLL_MS = 250;
 
 /**
  * Ahead of a start's command on Windows: its shell waits for the host's
- * line, which comes once the shell leads its job, so every program the
- * command starts is born in that job, and a shell that exits at once
- * cannot leave it unmade. The command's input then reads as empty, as
- * before. With no line, as when the app ended first, nothing runs.
+ * line, which comes once the start's job holds the shell and every program
+ * it started, so every program the command starts is born in that job, and
+ * a shell that exits at once cannot leave it unmade. The command's input
+ * then reads as empty, as before. With no line, as when Windows would not
+ * hold them or the app ended first, nothing runs.
  */
 // i18n-exempt: a shell line the app runs, never shown to a person.
 const WINDOWS_GATE = "IFS= read -r _ || exit 125; exec </dev/null";
+
+/** Why a Windows start ran nothing, in its log, which the crewmate reads. */
+// i18n-exempt: a log line served to the crewmate, never shown to a person.
+const UNHELD =
+  "Infinitary did not run this command: Windows would not hold its shell in the start's own job, so stopping the browser could not have ended the programs it starts.\n";
 
 export type PageStartsOptions = {
   /** A task's own folder on this computer; a task with none keeps no start. */
@@ -105,7 +111,7 @@ export type PageStartsOptions = {
   /** The system it runs on (tests); absent reads this computer's. */
   platform?: NodeJS.Platform;
   /** Where a start's shell leads its Windows job (tests); absent, the app's own. */
-  jobs?: Pick<WindowsJobs, "lead">;
+  jobs?: Pick<WindowsJobs, "lead" | "holdsAll">;
 };
 
 export class PageStarts {
@@ -214,14 +220,17 @@ export class PageStarts {
     const release = child.pid ? processRoots.add(child.pid, taskId, true) : () => undefined;
     // On Windows a job ends exactly the programs this start launched, even
     // after the shell itself exited, without taskkill /T's stale PID tree (#2088).
-    const led =
-      windows && child.pid ? (this.options.jobs ?? windowsJobs).lead(child.pid) : undefined;
-    // Only now does the command run (`WINDOWS_GATE`); where Windows made no
-    // job it still runs, ended by taskkill /T as before. A shell already gone
-    // refuses the line, and its exit says how it ended.
+    const jobs = this.options.jobs ?? windowsJobs;
+    const led = windows && child.pid ? jobs.lead(child.pid) : undefined;
+    // Only once that job holds the shell and all it started does the command
+    // run (`WINDOWS_GATE`). Where Windows holds less, a stop could not end
+    // what it would start: the shell gets no line, runs nothing and exits,
+    // and the start fails, saying why in its log.
+    const unheld = windows && !(led !== undefined && child.pid && jobs.holdsAll(child.pid, led));
     if (windows) {
       child.stdin?.on("error", () => undefined);
-      child.stdin?.end("\n");
+      if (unheld) writeLog(log, UNHELD);
+      child.stdin?.end(unheld ? undefined : "\n");
     }
     const probe = answerProbeOf(this.options, taskId);
     const run: Running = {
@@ -273,6 +282,8 @@ export class PageStarts {
         settle({ kind: "failed", ranOut: true, log });
         this.stop(taskId);
       }, start.withinMs);
+      // A start that ran nothing has failed now, whatever answers at its address.
+      if (unheld) settle({ kind: "failed", exit: null, log });
     });
     this.running.set(taskId, run);
     return run.outcome;

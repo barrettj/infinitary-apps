@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProcessReading } from "./processResources";
 import {
   imagesFromSystemInformation,
+  jobHoldsTree,
   processesFromSystemInformation,
   setGroupsFromJobs,
   vmmemWslResidentBytes,
@@ -169,5 +170,34 @@ describe("each Windows program's image name from the system's table (#698)", () 
         [NODE].map(({ resident, ...row }) => ({ ...row, residentBytes: resident })),
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("whether a page start's job holds its shell and all it started", () => {
+  // A Git Bash launcher 100 leads the job; its bash 110, that bash's 120, and
+  // the console host 130 Windows started for the bash's console.
+  const row = (pid: number, parent: number): ProcessReading => ({
+    pid,
+    parent,
+    group: 0,
+    started: `win:${pid}`,
+    residentBytes: 0,
+  });
+  const rows = [row(100, 4), row(110, 100), row(120, 110), row(130, 110), row(300, 4)];
+  const hosts = new Set([130]);
+
+  it("holds them when every program under the leader but its console host is in the job", () => {
+    expect(jobHoldsTree(rows, [100, 110, 120], 100, "win:100", hosts)).toBe(true);
+    expect(jobHoldsTree(rows, [100, 110, 120], 100, "win:100", new Set())).toBe(false);
+  });
+
+  it("does not, when a program the leader started before joining stayed out", () => {
+    expect(jobHoldsTree(rows, [100, 120], 100, "win:100", hosts)).toBe(false);
+    expect(jobHoldsTree(rows, [100, 110], 100, "win:100", hosts)).toBe(false);
+  });
+
+  it("does not, when another program now holds the leader's number or it has ended", () => {
+    expect(jobHoldsTree(rows, [100, 110, 120], 100, "win:99", hosts)).toBe(false);
+    expect(jobHoldsTree(rows.slice(1), [110, 120], 100, "win:100", hosts)).toBe(false);
   });
 });
