@@ -111,6 +111,45 @@ const CASES: WordsCases<CrewmateOtherWakeKind> = {
       words:
         'Host handoff from INF-2761 at 4be7c1d90a2f: The captain chose "Change it" on "Keep the Later copy?".\nThe captain answered your reviewer\'s question after its review closed; the history carries the answer word for word, and it governs. If it chose a change, make it under the review\'s fix rules, commit it, then push and follow your brief\'s delivery for the new version: a new merge card, with a new review as your rigor asks. If it kept the code as built, nothing more is needed. Do not ask the first mate to relay it.',
     },
+    {
+      // INA-30: the reviewer's card answered the builder's own gap requests,
+      // which asks for no change, in one handoff with the choice.
+      name: "the captain's answer to the builder's gaps on its reviewer's card",
+      wake: {
+        facts: {
+          kind: "review-handoff",
+          from: "INF-2761",
+          head: "4be7c1d90a2f",
+          stage: "decision",
+          excerpt:
+            'The captain chose "Accept the ticked gaps" on "Proceed without the gateway checks?".',
+          gaps: {
+            card: "card-crew-12-4be7c1",
+            accepted: ["gap-script-models"],
+            held: ["gap-refused-model"],
+          },
+        },
+      },
+      words:
+        'Host handoff from INF-2761 at 4be7c1d90a2f: The captain chose "Accept the ticked gaps" on "Proceed without the gateway checks?".\nThe captain answered your gap requests on your reviewer\'s card card-crew-12-4be7c1. Accepted without live proof: gap-script-models. Still held: gap-refused-model. An accepted gap stays accepted on every later version until its check runs and fails or leaves the list of checks, so ask about it on no card again. This answer asks for no code change. Report without pushing; the host returns your report to your reviewer, who reads the answer. Do not ask the first mate to relay it. The project\'s instructions, a check that asks for a person and the captain\'s words come before this handoff: when one says to pause or ask before it goes on, go no further and report with stop, why naming that instruction, check or words and until naming what starts it again.',
+    },
+    {
+      // INA-30: after the review closed, the answer asks for no new delivery either.
+      name: "the captain's answer to the builder's gaps after its review closed",
+      wake: {
+        facts: {
+          kind: "review-handoff",
+          from: "INF-2761",
+          head: "4be7c1d90a2f",
+          stage: "decided",
+          excerpt:
+            'The captain chose "Keep the change held" on "Proceed without the gateway checks?".',
+          gaps: { card: "card-crew-12-4be7c1", accepted: [], held: ["gap-refused-model"] },
+        },
+      },
+      words:
+        'Host handoff from INF-2761 at 4be7c1d90a2f: The captain chose "Keep the change held" on "Proceed without the gateway checks?".\nThe captain answered your gap requests on your reviewer\'s card card-crew-12-4be7c1. Accepted without live proof: none. Still held: gap-refused-model. An accepted gap stays accepted on every later version until its check runs and fails or leaves the list of checks, so ask about it on no card again. This answer asks for no code change. Its review has closed, so no reviewer reads this answer: go on with your brief\'s next step for your current version.',
+    },
   ],
   // INF-7106: the captain's approval started a use its crewmate heard waits on him.
   "secrets-use-started": [

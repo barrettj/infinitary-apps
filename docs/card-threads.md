@@ -219,7 +219,22 @@ since the close ends the crewmate's turn before it could report;
 with `continues`,
 the crewmate goes on with the work their words decided.
 The author judges the words; the rule's home is the thread steer's preamble for a crewmate and the about line of the first mate's turn, and the parameter says only what the mark does.
-The host refuses the mark with its reason and writes nothing (`crewmateSettleRefusal`, `firstmateSettleRefusal` in `cardSignOff.ts`): on anyone else's card, on a card with no choices, on an interim line, beside `signs_off`, without words or `answers_message`, when it names a message other than the one the card waits on, and on a card only the captain's click answers: a merge, settle, write or host action, a browser hand-off, or a marked yes (`allows`) or live validation question (`validation_request`) its task keeps on it.
+The host refuses the mark with its reason and writes nothing (`crewmateSettleRefusal`,
+`firstmateSettleRefusal` in `cardSignOff.ts`):
+on anyone else's card,
+on a card with no choices,
+on an interim line,
+beside `signs_off`,
+without words or `answers_message`,
+when it names a message other than the one the card waits on,
+and on a card only the captain's click answers:
+a merge,
+settle,
+write or host action,
+a browser hand-off,
+or a marked yes (`allows`) or live validation question (`validation_request`) its task keeps on it,
+a reviewer's question about its builder's proof gaps included,
+whose requests the builder's task keeps (`keptConsents`).
 Where the mark is refused, the card's choices stay for the captain's click, and its author answers in the thread without the mark (the captain's plan on INF-11646: "Those choices stay.").
 The mark crosses from a computer that runs work in `inf:work:reply`'s `settles`; an older home drops it, and the line is written as a plain answer.
 

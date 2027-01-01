@@ -1113,6 +1113,25 @@ export class CrewmateCards {
       if (!current || TaskService.isClosed(current)) {
         throw new Error("Card refused: this task has closed.");
       }
+      // A browser hand-off may have waited on the captain since the binding
+      // was checked, while another card asked the same requests, so the
+      // one-question rule reads them again as the card goes up.
+      const binding = input.validationDecision;
+      const gaps =
+        reviewerGaps && binding
+          ? this.reviewerGaps(task.id, validationOwner, input, binding, shownId)
+          : undefined;
+      if (binding && !gaps)
+        refuseValidationBinding(
+          input,
+          binding,
+          current.delivery?.liveValidation?.permissions ?? [],
+          {
+            id: shownId,
+            asks: stackAsks(this.host.cards),
+            owns: (other) => other.startsWith(crewmateCardId(task.id, "")),
+          },
+        );
       if (presentationChecked) {
         const ready = readyPresentation(current.delivery?.presentation);
         if (
@@ -1197,7 +1216,7 @@ export class CrewmateCards {
         id,
         allowanceOfferOf(input.allows, allowsOffer),
       );
-      if (reviewerGaps) reviewerGaps.record(id, this.host.cards.get(id));
+      if (gaps) gaps.record(id, this.host.cards.get(id));
       else if (input.validationDecision) {
         const offered = this.host.cards.get(id);
         if (!offered?.offerId) throw new Error("The validation decision has no kept offer.");

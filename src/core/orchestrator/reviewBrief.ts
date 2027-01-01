@@ -606,7 +606,7 @@ export function reviewBriefParts(
       key: "goal",
       lines: [
         `Goal: review the change for "${facts.builderTitle}" and report findings.`,
-        "The verdict report is the whole deliverable of this internal review; emit no card until the host hands findings back for you to put to the captain.",
+        "The verdict report is the whole deliverable of this internal review; emit no card until the host hands findings back for you to put to the captain, except a card asking about the builder's recorded proof gaps, which the Careful live validation rules below allow.",
         "",
       ],
     },

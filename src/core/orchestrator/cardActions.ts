@@ -43,7 +43,7 @@ import { TaskService } from "../tasks/taskService";
 import { answerTaskChoice } from "./answerTaskResponse";
 import { cardClickHolds } from "./automaticChoice";
 import { BuildMenus } from "./buildMenus";
-import { carriedText, type WakeChoice } from "./captainWakes";
+import { carriedText, type GapsDecided, type WakeChoice } from "./captainWakes";
 import { CardBrowserClicks } from "./cardBrowserClicks";
 import { CardDecisionActions } from "./cardDecisionActions";
 import { cardEmitter, FIRSTMATE_CARD_PREFIX } from "./cardEmit";
@@ -1017,11 +1017,10 @@ export class CardActions {
     // The yes waits on the crewmate's lane ahead of the choice, as the
     // whole list it now reads; a yes to a check joins that list (INF-4446).
     if ((allowed || checkYes) && card.taskId) this.core.overrides.allowedNoticed(card.taskId);
-    // INF-11899 part G and INA-30: the first mate's or the reviewer's card
-    // answered the task's gaps, which its crewmate never saw, so the app
-    // tells it what was accepted.
+    // INF-11899 part G: the first mate's card answered the task's gaps,
+    // which its crewmate never saw, so the app tells it what was accepted.
     const gapAsker = this.gapAsker(card, validationOn);
-    if (validationOn && gapAsker) this.gapsDecidedNotice(validationOn, card.id, gapAsker);
+    if (validationOn && gapAsker === "firstmate") this.gapsDecidedNotice(validationOn, card.id);
     const choice: WakeChoice = {
       id: actionId,
       label: chosen.label,
@@ -1030,6 +1029,13 @@ export class CardActions {
       ...(kept ? { carried: kept.record } : {}),
       ...(readerWroteCard(this.core.options.tasks, card) ? { readerCard: true as const } : {}),
     };
+    // INA-30: the reviewer's card answered its builder's gaps. The builder
+    // hears it once, in the handoff that carries the choice, whatever else
+    // the button does below, and never the decision's words to make a change.
+    const reviewerGaps =
+      validationOn && gapAsker === "reviewer" ? this.gapsDecided(validationOn, card.id) : undefined;
+    if (reviewerGaps && card.taskId)
+      this.reviewChoice(card, card.taskId, hand, choice, kept, reviewerGaps);
     // Where no author hears the choice - the app carried it out, or nobody
     // reads it - the first mate is told once, with what went with it, the
     // words typed in the field alone included, so work it files from them
@@ -1297,7 +1303,7 @@ export class CardActions {
     } else if (card.taskId && !closedAnswer && this.asksBuilder(card)) {
       // A reviewer's Review finding card (INF-4338's direction D): the
       // choice is the builder's to act on, with no first mate turn between.
-      this.reviewChoice(card, card.taskId, hand, choice, kept);
+      if (!reviewerGaps) this.reviewChoice(card, card.taskId, hand, choice, kept);
     } else if (card.taskId && !closedAnswer && card.author !== "host") {
       // The action round-trip: a declared choice on a crewmate's card
       // reaches its still-running session as a steering message. A host
@@ -1335,24 +1341,21 @@ export class CardActions {
     return reviewedTaskOf(card, this.core.options.tasks) === validationOn ? "reviewer" : undefined;
   }
 
-  private gapsDecidedNotice(taskId: string, cardId: string, asker: GapAsker): void {
+  /** The gap requests a click on that card accepted and held, as the task's record now holds them. */
+  private gapsDecided(taskId: string, cardId: string): GapsDecided {
     const answered = (
       this.core.options.tasks.get(taskId)?.delivery?.liveValidation?.permissions ?? []
     ).filter((item) => item.decision?.card === cardId && item.answer);
     const ids = (state: string) =>
       answered.filter((item) => item.state === state).map((item) => item.request.id);
+    return { card: cardId, accepted: ids("approved"), held: ids("declined") };
+  }
+
+  private gapsDecidedNotice(taskId: string, cardId: string): void {
     void this.core.steer
       .steerInternal(
         taskId,
-        {
-          facts: {
-            kind: "validation-gaps-decided",
-            card: cardId,
-            accepted: ids("approved"),
-            held: ids("declined"),
-            ...(asker === "reviewer" ? { reviewerCard: true as const } : {}),
-          },
-        },
+        { facts: { kind: "validation-gaps-decided", ...this.gapsDecided(taskId, cardId) } },
         { ...SUPERVISOR_STEER, cardId },
       )
       .catch((caught: unknown) => {
@@ -1549,6 +1552,7 @@ export class CardActions {
     source: "chrome" | "frame" | "host",
     choice: WakeChoice,
     kept?: KeptCarried,
+    gaps?: GapsDecided,
   ): void {
     this.stopAdvice(card);
     const review = this.core.options.tasks.get(reviewId);
@@ -1572,6 +1576,7 @@ export class CardActions {
             : `The captain chose ${chosen}.${carriedText(quoted, forCrewmate(choice).carried)}`,
         ),
         history: reviewHistory(this.core.options.tasks, builder),
+        ...(gaps ? { gaps } : {}),
       },
       once: `review-decision:${card.id}:${card.offerId ?? card.lifecycleId ?? ""}`,
     };

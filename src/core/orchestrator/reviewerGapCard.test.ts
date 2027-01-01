@@ -27,6 +27,8 @@ import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { homeVoiceCardHost } from "../call/homeCardActs";
 import { seedProject } from "../workspace/seedProject";
 import { automaticChoiceNoteId } from "./automaticChoice";
+import type { CrewSupervisorOptions } from "./crewSupervisorOptions";
+import { REVIEW_HANDOFF_NEXT } from "./reportWakes";
 
 fakeCrewTimersEachTest();
 
@@ -57,9 +59,38 @@ const PROVIDER_ACCOUNT: ValidationScenario = {
 const MISSING = "A deployed gateway this task may call";
 const WHY = "The gateway deploys only after merge.";
 const FIRST = "a".repeat(40);
+/** A later version whose run still reaches no check. */
+const LATER = "b".repeat(40);
 const GAP_IDS = CHECKS.map((check) => `gap-${check.id}`);
 const ACCEPT = { id: "accept-gaps", label: "Accept the ticked gaps", default: true };
 const HOLD = { id: "keep-held", label: "Keep the change held" };
+
+type Browsers = NonNullable<CrewSupervisorOptions["browsers"]>;
+
+/**
+ * An open task browser whose hand-off to the captain waits until the test
+ * lets it go, as a real one waits on the host's pause.
+ */
+function waitingBrowser() {
+  let letGo: () => void = () => undefined;
+  const paused = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  const browsers = {
+    forTask: () => ({}),
+    fact: () => ({ state: "open", session: "run-1", generation: 2 }),
+    withCaptain: () => false,
+    requestHelp: vi.fn(async () => {
+      await paused;
+      return { ok: true as const, handle: { session: "run-1", generation: 2 } };
+    }),
+    takeControl: vi.fn(async () => ({ ok: true as const })),
+    savedSignInFor: vi.fn(() => undefined),
+    markSavedSignInFailed: vi.fn(() => false),
+    grantSavedSignIn: vi.fn(async () => ({ ok: true as const })),
+  };
+  return { browsers: browsers as unknown as Browsers, letGo: () => letGo() };
+}
 
 function tickedClick(ticked: string[]) {
   return { answers: [{ name: VALIDATION_GAPS_FIELD, values: ticked, changed: true }] };
@@ -70,10 +101,13 @@ function tickedClick(ticked: string[]) {
  * and a gap request for each, then committed; and its independent review,
  * reading it, both conversations started.
  */
-async function reviewingGaps(given: { choose?: boolean } = {}) {
+async function reviewingGaps(given: { choose?: boolean; browsers?: Browsers } = {}) {
   const builder = fakeCrewmate();
   const reviewer = fakeCrewmate();
-  const h = setup(builder, { crewmates: [reviewer] });
+  const h = setup(builder, {
+    crewmates: [reviewer],
+    ...(given.browsers ? { browsers: given.browsers } : {}),
+  });
   seedProject(h.db, {
     id: "gateway",
     name: "gateway",
@@ -96,13 +130,13 @@ async function reviewingGaps(given: { choose?: boolean } = {}) {
     report("The checks.", undefined, {
       validation: { kind: "plan", previousRevision, reason: "Prove the gateway.", scenarios },
     });
-  /** A run at the first version where no check ran, over the plan's revision. */
-  const untestedRun = (id: string, scenarioRevision: number) =>
+  /** A run where no check ran, over the plan's revision, at the first version unless named. */
+  const untestedRun = (id: string, scenarioRevision: number, head = FIRST) =>
     report("None could run.", undefined, {
       validation: {
         kind: "run",
         id,
-        head: FIRST,
+        head,
         scenarioRevision,
         completion: "complete",
         verdict: "inconclusive",
@@ -122,14 +156,14 @@ async function reviewingGaps(given: { choose?: boolean } = {}) {
         evidence: [],
       },
     });
-  const gapRequest = (id: string, scenario: string) =>
+  const gapRequest = (id: string, scenario: string, head = FIRST) =>
     report(`${scenario} needs your answer.`, undefined, {
       validation: {
         kind: "request",
         request: {
           kind: "gap",
           id,
-          head: FIRST,
+          head,
           scenario,
           missingCapability: MISSING,
           reason: WHY,
@@ -162,16 +196,18 @@ async function reviewingGaps(given: { choose?: boolean } = {}) {
     h.specs[1]?.onCard?.(card as Parameters<NonNullable<(typeof h.specs)[1]["onCard"]>>[0]);
   const cardsOf = (taskId: string): Card[] =>
     h.supervisor.cards.snapshot().filter((card) => card.taskId === taskId);
-  const builderHeard = () =>
-    [...builder.promptCalls.slice(1), ...builder.steer.mock.calls.map(([text]) => text)]
-      .map((text) => (typeof text === "string" ? text : JSON.stringify(text)))
-      .join("\n");
+  const builderMessages = () =>
+    [...builder.promptCalls.slice(1), ...builder.steer.mock.calls.map(([text]) => text)].map(
+      (text) => (typeof text === "string" ? text : JSON.stringify(text)),
+    );
+  const builderHeard = () => builderMessages().join("\n");
   return {
     ...h,
     builder,
     reviewer,
     builderId,
     reviewId,
+    report,
     plan,
     untestedRun,
     gapRequest,
@@ -179,6 +215,7 @@ async function reviewingGaps(given: { choose?: boolean } = {}) {
     stateOf,
     show,
     cardsOf,
+    builderMessages,
     builderHeard,
   };
 }
@@ -233,6 +270,14 @@ describe("INA-30: the captain accepts a builder's proof gaps on its reviewer's c
         `The captain answered your gap requests on your reviewer's card ${card.id}. Accepted without live proof: ${GAP_IDS[0]}, ${GAP_IDS[2]}. Still held: ${GAP_IDS[1]}.`,
       ),
     );
+    // One handoff carries the choice and the outcome, and never a
+    // decision's words to make a change: accepting a gap changes no code.
+    await tick();
+    const told = h.builderMessages().filter((text) => text.includes(card.id));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(`The captain chose "${ACCEPT.label}" on "${card.title}".`);
+    expect(told[0]).toContain("This answer asks for no code change.");
+    expect(told[0]).not.toContain(REVIEW_HANDOFF_NEXT.decision);
     expect(h.supervisor.cards.shown(card.id)).toBeUndefined();
   });
 
@@ -251,6 +296,13 @@ describe("INA-30: the captain accepts a builder's proof gaps on its reviewer's c
     h.supervisor.cardActions.act(card.id, ACCEPT.id, "chrome", tickedClick(GAP_IDS));
     await tick();
     expect(GAP_IDS.map((id) => h.stateOf(id))).toEqual(["approved", "approved", "approved"]);
+    // No reviewer reads the answer now, and nothing asks for a new delivery.
+    await vi.waitFor(() =>
+      expect(h.builderHeard()).toContain(
+        `Still held: none. An accepted gap stays accepted on every later version until its check runs and fails or leaves the list of checks, so ask about it on no card again. This answer asks for no code change. Its review has closed, so no reviewer reads this answer: go on with your brief's next step for your current version.`,
+      ),
+    );
+    expect(h.builderHeard()).not.toContain(REVIEW_HANDOFF_NEXT.decided);
   });
 });
 
@@ -287,6 +339,149 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     ).rejects.toThrow("cannot also merge or send another write");
     expect(JSON.stringify(h.permissions())).toBe(before);
     expect(h.cardsOf(h.reviewId)).toEqual([]);
+  });
+
+  it("refuses an effect, gaps of two versions and a gap the builder's card asks, changing neither its record nor its card", async () => {
+    const h = await reviewingGaps();
+    await h.report("Deploying the gateway needs your yes.", undefined, {
+      validation: {
+        kind: "request",
+        request: {
+          kind: "effect",
+          id: "deploy-gateway",
+          head: FIRST,
+          scenario: "script-models",
+          action: "Deploy the gateway to its staging address",
+          destination: "The staging gateway",
+          audience: "Everyone with access to the staging gateway",
+          visibility: "others",
+          persistent: true,
+          purpose: "Send the approved models a real request",
+          lastingEffects: "The staging gateway runs this version",
+          cleanup: "Deploy the previous version again",
+          access: "The staging deploy key",
+          preChange: false,
+          prerequisitePublication: false,
+        },
+      },
+    });
+    // A fix moves the branch, and its run still reaches no check.
+    vi.mocked(h.workspace.branchHead).mockResolvedValue(LATER);
+    await h.untestedRun("after-fix", 1, LATER);
+    await h.gapRequest("gap-usage-line-later", "usage-line", LATER);
+    await h.specs[0]?.onCard?.({
+      ...card,
+      id: "own-gap",
+      title: "Proceed without the refused model check?",
+      validationDecision: { request: GAP_IDS[1] as string, action: ACCEPT.id },
+    });
+    const builderCard = h.cardsOf(h.builderId).find((entry) => entry.title.includes("refused"));
+    if (!builderCard) throw new Error("the builder's gap card did not go up");
+    const before = JSON.stringify(h.permissions());
+    const shownBefore = JSON.stringify(h.supervisor.cards.shown(builderCard.id));
+
+    await expect(
+      h.show({ ...card, validationDecision: { request: "deploy-gateway", action: ACCEPT.id } }),
+    ).rejects.toThrow("binds only a task's recorded gap requests");
+    await expect(
+      h.show({
+        ...card,
+        validationDecision: {
+          request: GAP_IDS[0] as string,
+          action: ACCEPT.id,
+          gaps: ["gap-usage-line-later"],
+        },
+      }),
+    ).rejects.toThrow("One decision approves only one validation request, the gaps of one version");
+    const asked = h.show({
+      ...card,
+      validationDecision: { request: GAP_IDS[1] as string, action: ACCEPT.id },
+    });
+    await expect(asked).rejects.toThrow(
+      `${GAP_IDS[1]} is already asked on card ${builderCard.id}, which is still up, and the captain answers it there.`,
+    );
+    // The builder's card is not the reviewer's to revise or close.
+    await expect(asked).rejects.not.toThrow("That card is yours");
+
+    expect(JSON.stringify(h.permissions())).toBe(before);
+    expect(JSON.stringify(h.supervisor.cards.shown(builderCard.id))).toBe(shownBefore);
+    expect(h.cardsOf(h.reviewId)).toEqual([]);
+  });
+
+  it("checks the gaps again after a browser hand-off waited on the captain", async () => {
+    const { browsers, letGo } = waitingBrowser();
+    const h = await reviewingGaps({ browsers });
+    const waiting = h.show({
+      ...card,
+      title: "Sign in to the gateway console, then proceed without its check?",
+      browserHandoff: {
+        site: "console.gateway.example",
+        reason: "The console needs your account to show the model list",
+        after: "read the approved model list",
+      },
+      actions: [
+        ACCEPT,
+        {
+          id: "sign-in",
+          label: "Open browser and sign in",
+          effect: { kind: "open", target: "browser" },
+        },
+      ],
+      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+    });
+    await vi.waitFor(() => expect(browsers.requestHelp).toHaveBeenCalledTimes(1));
+    // While the hand-off waits, the builder asks the same gap on its own card.
+    await h.specs[0]?.onCard?.({
+      ...card,
+      id: "own-gap",
+      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+    });
+    const builderCard = h.cardsOf(h.builderId)[0];
+    if (!builderCard) throw new Error("the builder's gap card did not go up");
+    const before = JSON.stringify(h.permissions());
+
+    letGo();
+    await expect(waiting).rejects.toThrow(
+      `${GAP_IDS[0]} is already asked on card ${builderCard.id}, which is still up, and the captain answers it there.`,
+    );
+    expect(JSON.stringify(h.permissions())).toBe(before);
+    expect(h.permissions().find((item) => item.request.id === GAP_IDS[0])?.decision?.card).toBe(
+      builderCard.id,
+    );
+    expect(h.cardsOf(h.reviewId)).toEqual([]);
+  });
+
+  it("checks the builder's own gap card again after its hand-off waited, while its reviewer asked", async () => {
+    const { browsers, letGo } = waitingBrowser();
+    const h = await reviewingGaps({ browsers });
+    const waiting = h.specs[0]?.onCard?.({
+      ...card,
+      id: "own-gap",
+      browserHandoff: {
+        site: "console.gateway.example",
+        reason: "The console needs your account to show the model list",
+        after: "read the approved model list",
+      },
+      actions: [
+        ACCEPT,
+        {
+          id: "sign-in",
+          label: "Open browser and sign in",
+          effect: { kind: "open", target: "browser" },
+        },
+      ],
+      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+    });
+    await vi.waitFor(() => expect(browsers.requestHelp).toHaveBeenCalledTimes(1));
+    const reviewerCard = await reviewerGapCard(h);
+    const before = JSON.stringify(h.permissions());
+
+    letGo();
+    await expect(waiting).rejects.toThrow(
+      `${GAP_IDS[0]} is already asked on card ${reviewerCard.id}, which is still up, and the captain answers it there.`,
+    );
+    expect(JSON.stringify(h.permissions())).toBe(before);
+    expect(h.cardsOf(h.builderId)).toEqual([]);
   });
 
   it("refuses a gap whose check changed since it was asked", async () => {

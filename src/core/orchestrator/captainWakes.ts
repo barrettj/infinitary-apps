@@ -72,19 +72,14 @@ export type CaptainFacts =
       /** Its independent reviewer's card asked about the task's gaps (INA-30). */
       reviewerCard?: true;
     }
-  | {
+  | ({
       /**
        * INF-11899 part G: the captain answered the task's gap requests on
-       * the first mate's card, which its crewmate never saw: the ids the
-       * click accepted without live proof and the ones it left held.
+       * the first mate's card, which its crewmate never saw. A reviewer's
+       * card hands its answer over in its review handoff instead (INA-30).
        */
       kind: "validation-gaps-decided";
-      card: string;
-      accepted: string[];
-      held: string[];
-      /** INA-30: the card was its independent reviewer's, not the first mate's. */
-      reviewerCard?: true;
-    }
+    } & GapsDecided)
   | {
       /**
        * The captain pressed a card button the app could not carry out
@@ -1020,10 +1015,27 @@ function renderAnswerMissing(facts: Extract<WakeFacts, { kind: "answer-missing" 
 export const ANSWER_MISSING_ENDED_OPENING =
   "The work for the captain's message ended with no card that answers it";
 
+/**
+ * The captain's click on a card that asked about a crewmate's gaps in its
+ * place (`gapQuestionOn`): the gap requests it accepted without live proof
+ * and the ones it left held.
+ */
+export type GapsDecided = { card: string; accepted: string[]; held: string[] };
+
+/** What the crewmate hears of that click, `on` naming whose card it was. */
+export function gapsDecidedWords(on: string, gaps: GapsDecided): string {
+  // i18n-exempt: part of a wake served to the crewmate's model, never shown to a person
+  return `The captain answered your gap requests on ${on} ${gaps.card}. Accepted without live proof: ${gaps.accepted.join(", ") || "none"}. Still held: ${gaps.held.join(", ") || "none"}. An accepted gap stays accepted on every later version until its check runs and fails or leaves the list of checks, so ask about it on no card again.`;
+}
+
+// i18n-exempt: parts of wakes served to the crewmate's model, never shown to a person
+export const FIRSTMATE_GAP_CARD = "the first mate's card";
+// i18n-exempt: parts of wakes served to the crewmate's model, never shown to a person
+export const REVIEWER_GAP_CARD = "your reviewer's card";
+
 /** The card that asked about a crewmate's gaps in its place (`gapQuestionOn`). */
 function gapAskerCard(facts: { reviewerCard?: true }): string {
-  // i18n-exempt: part of a wake served to the crewmate's model, never shown to a person
-  return facts.reviewerCard ? "your reviewer's card" : "the first mate's card";
+  return facts.reviewerCard ? REVIEWER_GAP_CARD : FIRSTMATE_GAP_CARD;
 }
 
 /**
@@ -1178,9 +1190,7 @@ export const CAPTAIN_WORDS: KindWords<CaptainFacts> = {
       ? // i18n-exempt: a wake served to the crewmate's model, never shown to a person
         `The captain tried to accept your gaps on ${gapAskerCard(facts)} ${facts.card}, but nothing was approved: ${facts.reason} Its unusable actions were removed. Record a fresh gap request for the current gap and ask about it on your own card.`
       : `The captain tried to answer validation question ${facts.card}, but nothing was approved: ${facts.reason} Its unusable actions were removed. Record a fresh request with a new identity and revise that same card for the current facts; do not repeat an unknown effect.`,
-  "validation-gaps-decided": (facts) =>
-    // i18n-exempt: a wake served to the crewmate's model, never shown to a person
-    `The captain answered your gap requests on ${gapAskerCard(facts)} ${facts.card}. Accepted without live proof: ${facts.accepted.join(", ") || "none"}. Still held: ${facts.held.join(", ") || "none"}. An accepted gap stays accepted on every later version until its check runs and fails or leaves the list of checks, so ask about it on no card again.`,
+  "validation-gaps-decided": (facts) => gapsDecidedWords(FIRSTMATE_GAP_CARD, facts),
   "answer-closed": (facts) => answerReceipt(facts.handoff, facts),
   "answer-chosen": (facts) => {
     const { still_asks: asking } = facts.handoff;

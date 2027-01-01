@@ -104,7 +104,7 @@ export type SettleFacts = Pick<
   reason: string;
   /** The line also carries signs_off. */
   signsOff: boolean;
-  /** The card's task keeps a marked yes (`allows`) or a live validation question (`validation_request`) on it. */
+  /** The card's task, or its builder's for a reviewer's gap question, keeps a marked yes (`allows`) or a live validation question (`validation_request`) on it (`keptConsents`). */
   consent: boolean;
 };
 

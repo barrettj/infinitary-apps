@@ -21,6 +21,7 @@ import type { RelayedWords } from "../tasks/taskOrigin";
 import type { TaskQueryBuiltOn } from "../tasks/taskQuery";
 import { RESULT_WORDS, resultText } from "../tasks/taskResult";
 import type { UnheardReports } from "../tasks/unheardReports";
+import { type GapsDecided, gapsDecidedWords, REVIEWER_GAP_CARD } from "./captainWakes";
 import {
   type CarefulReviewOwed,
   effectList,
@@ -55,6 +56,12 @@ export type ReportFacts =
        * when it brings the captain's answer, which no verdict on the version has read.
        */
       at?: { revision: number; stateRevision: number };
+      /**
+       * A `decision` or `decided` handoff from the reviewer's card that
+       * answered the builder's own gap requests (INA-30): what the click
+       * accepted and held, whose words take the place of the stage's next step.
+       */
+      gaps?: GapsDecided;
     }
   | {
       kind: "requested-response";
@@ -754,6 +761,22 @@ export const REVIEW_HANDOFF_NEXT = {
 } as const;
 
 /**
+ * The next step of a handoff that carries the captain's answer to the
+ * builder's gap requests on its reviewer's card (INA-30), in place of a
+ * decision's: accepting or holding a gap changes no code, so it asks for
+ * no change and, once the review has closed, no new delivery.
+ */
+function reviewGapsNext(gaps: GapsDecided, stage: ReviewHandoffData["stage"]): string {
+  // i18n-exempt: served to the builder crewmate in its handoff, stays English
+  const next =
+    stage === "decided"
+      ? "Its review has closed, so no reviewer reads this answer: go on with your brief's next step for your current version."
+      : `Report without pushing; the host returns your report to your reviewer, who reads the answer. Do not ask the first mate to relay it. ${REVIEW_PAUSE_RULE}`;
+  // i18n-exempt: served to the builder crewmate in its handoff, stays English
+  return `${gapsDecidedWords(REVIEWER_GAP_CARD, gaps)} This answer asks for no code change. ${next}`;
+}
+
+/**
  * What the first mate does with a requested response: one its crewmate
  * wrote as a card line already answered the captain there (INF-6769).
  */
@@ -784,7 +807,7 @@ export const REPORT_WORDS: KindWords<ReportFacts> = {
   "review-handoff": (facts) => {
     const grown = facts.stage === "fix" ? grownFrom(facts.history, facts.lines) : undefined;
     // i18n-exempt: served to the crewmate in its handoff, stays English
-    return `Host handoff from ${facts.from} at ${facts.head}: ${facts.excerpt}${facts.lines ? `\nThe host counted the whole change at ${facts.head}: ${roundLinesWords(facts.lines)}.` : ""}${facts.findings?.length ? `\n${facts.stage === "card" ? "Findings for the captain" : "Auto-fix findings"}:\n${facts.findings.map((line) => `- ${line}`).join("\n")}` : ""}${facts.history?.length ? `\n${renderReviewHistory(facts.history)}\n` : ""}\n${REVIEW_HANDOFF_NEXT[facts.stage]}${grown ? `\n${outgrownFixRule(grown)}` : ""}`;
+    return `Host handoff from ${facts.from} at ${facts.head}: ${facts.excerpt}${facts.lines ? `\nThe host counted the whole change at ${facts.head}: ${roundLinesWords(facts.lines)}.` : ""}${facts.findings?.length ? `\n${facts.stage === "card" ? "Findings for the captain" : "Auto-fix findings"}:\n${facts.findings.map((line) => `- ${line}`).join("\n")}` : ""}${facts.history?.length ? `\n${renderReviewHistory(facts.history)}\n` : ""}\n${facts.gaps ? reviewGapsNext(facts.gaps, facts.stage) : REVIEW_HANDOFF_NEXT[facts.stage]}${grown ? `\n${outgrownFixRule(grown)}` : ""}`;
   },
   "requested-response": (facts) =>
     `${REQUESTED_RESPONSE_OPENING}${facts.responseId} to request ${facts.requestId} for task ${facts.taskId}, submitted by task ${facts.contributorTask} (${facts.status}). Request: ${facts.question}\nResponse: ${facts.excerpt}\nThis is a saved response, independent of later reports and continuing work. Handling acknowledges delivery, not correctness. ${requestedResponseNext(facts)}`,
