@@ -342,15 +342,15 @@ export function recordValidation(
         fail(
           "Code findings needs a finding that blocks (error, warning or ask-user); report code clear and keep the notes as findings.",
         );
-      // A finding that waits on other work is a fix the builder makes once
-      // that work closes, and it holds the change until then.
+      // A finding that waits on other work holds the change until that work
+      // lands and the builder runs its check again; the builder fixes none of it.
       const waiting = input.findings?.find(
         (finding) =>
           finding.waitsOn && (finding.action !== "auto-fix" || finding.severity === "info"),
       );
       if (waiting)
         fail(
-          `Finding ${waiting.id} names waitsOn, which only an auto-fix finding at error or warning carries: the fix the builder makes once that work closes. A question for the captain or a note waits on no task; drop waitsOn from it.`,
+          `Finding ${waiting.id} names waitsOn, which only an auto-fix finding at error or warning carries: a check the builder runs again once that work lands, never a fix of that work. A question for the captain or a note waits on no task; drop waitsOn from it.`,
         );
       const judged = state.runs.find((run) => run.revision === input.revision);
       if (judged) {

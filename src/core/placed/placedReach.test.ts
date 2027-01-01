@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROTOCOL_VERSION } from "@shared/ipc";
 import { type PlacedEventRecord, type PlacedSpec, workOrders } from "@shared/work";
@@ -13,6 +13,7 @@ import {
 import {
   adoptHere,
   api,
+  commit,
   connectingNow,
   feed,
   feedNamedThere,
@@ -1213,6 +1214,43 @@ describe("a task that runs on a computer that runs work", () => {
     await expect.poll(() => home.tasks.get(taskId)?.outcome).toBe("The footer is fixed.");
     expect(claude.served().at(-1)?.said).toContain("Fix the footer.");
   });
+
+  // A computer whose report tool drops a review finding's waitsOn would send
+  // that finding to the builder as a fix (review-finding-waits-on.md), so a
+  // review there waits for its update and runs once it lists the change. A
+  // builder's turn and a review's there, with one restart, need more than
+  // this file's ten seconds.
+  it("keeps a review waiting until an older worker can keep a finding's wait", async () => {
+    const at = await world(undefined, {
+      changes: CONTRACT_CHANGES.names.filter((name) => name !== "review-finding-waits-on"),
+    });
+    const home = at.home();
+    model([{ text: "Started on the list." }]);
+    await at.start("t-built", "Write the list.");
+    await expect.poll(() => home.tasks.get("t-built")?.activity).toBe("idle");
+    const work = at.folders("t-built").work;
+    writeFileSync(join(work, "list.md"), "- milk\n");
+    await commit(work, "docs: the list");
+
+    model([{ text: "The list is clear." }]);
+    const requests = api.requests.length;
+    const review = await home.supervisor.intake.commission({
+      title: "Review",
+      intent: { goal: "Review the list.", userWords: "write the list" },
+      shape: { review_of: "t-built" },
+    });
+    await review.started;
+    await expect
+      .poll(() => feed(home))
+      .toContain(
+        "Review: website waits for Infinitary on Mac mini to be updated. It carries on once Mac mini is.",
+      );
+    expect(api.requests.length).toBe(requests);
+    expect(home.supervisor.facts.laneHold(review.taskId)).toEqual({ kind: "update" });
+
+    await at.restartComputer({ changes: CONTRACT_CHANGES.names });
+    await expect.poll(() => home.tasks.get(review.taskId)?.outcome).toBe("The list is clear.");
+  }, 30_000);
 
   // INF-2603, the captain's approved direction B: "Name the wait and settle
   // the app's own calls". A read the crewmate there asked its home and the

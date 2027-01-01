@@ -1006,10 +1006,23 @@ The host never infers a stop from a wait on the captain and keeps no round count
    A project rule makes a finding ask-user only when its sentence, read on the page that owns it, names that very case, and the finding quotes the sentence: a rule shortened where it is repeated, such as a test rule summarized without its "there before the change", does not reach a case its own page leaves to the crew.
    A noticeable finding settled this way says Settled without asking in its text and the reviewer's report, with what was found, what was done and why the captain was not asked; the builder lists them on its merge card as story checked facts, one line of a few words each for what was found, what was done and why, in words for a stranger (`SETTLED_FINDINGS_RULES`), where a reply that overturns one is the captain's decision.
    A settled fix carries warning or error, since the host sends a builder no info finding; info is only for a settled note.
-   A builder that disputes a settled fix leaves it unmade and says why: while the review is open its report returns to the reviewer, which makes the dispute an ask-user finding, with a new commit once per assignment and with none once per findings verdict; after the review passed, it names the dispute in `needs_firstmate` for the first mate to take on.
+   A builder that disputes a settled fix leaves it unmade and says why:
+   while the review is open its report returns to the reviewer,
+   which makes the dispute an ask-user finding,
+   or keeps it waiting on the open task other than the change that owns its cause ("A finding that waits on other work" below),
+   with a new commit once per assignment and with none once per findings verdict;
+   after the review passed,
+   it names the dispute in `needs_firstmate` for the first mate to take on.
    An ask-user finding goes back to the reviewer that read the change, with the card rules (`REVIEW_CARD_RULES`), which reach only a reviewer whose verdict holds such a finding (INF-4338, direction D).
    The reviewer settles a finding the user's own words, the approved plan or the review history already answer, and a finding whose recommended way is the plan or the user's words as written: it records that finding again as auto-fix at the same head, which sends it to the builder as a fix, and raises no card that turn, since the next handoff carries only the findings still left for the captain.
-   A finding the builder's answer at the same version disputes, or says it cannot make, is never settled that way: it stays on the card for the captain, so the settle clause cannot send the same auto-fix back with no new commit (INF-9867).
+   A finding the builder's answer at the same version disputes,
+   or says it cannot make,
+   is never settled that way:
+   it stays on the card for the captain,
+   so the settle clause cannot send the same auto-fix back with no new commit (INF-9867),
+   unless an open task other than the change owns its cause,
+   which no answer of the captain's clears:
+   that one waits on that task instead ("A finding that waits on other work" below).
    A finding the builder already has as a fix from this version stays out of that new record until the builder answers it, since the host refuses a record that sends it again (#2120).
    It puts the rest to the captain on ONE decision card per round; a card from an earlier round that is still open is revised in place, keeping each question still waiting on it.
    Before asking a question an earlier round's card asked, the reviewer reads that card, since the round's decisions date from the round's start: an answer the captain gave settles the question, and the reviewer raises no card for it (`docs/card-threads.md`, "A question already answered").
@@ -1121,17 +1134,33 @@ in the same write,
 a `blocks` link from that task to the change,
 actor crewmate (`ReportIntake.recordWithWaits`);
 a link that would close a cycle refuses the record too.
+The report that carries the review is taken in that same write, so a refused report leaves neither the record nor the link, and the review becomes the turn's verdict only once its report is taken.
 The finding keeps holding the change, since it blocks as any error or warning does, and the link holds its start and merge until that task closes.
 It goes to neither the builder nor the captain:
 it is no fix the host sends (`fixFindings`),
 so keeping it at the same version is no repeated fix,
 and it is no ask-user finding,
 so the reviewer gets no card handoff and the captain's turn never starts.
-The builder hears when that task closes, as with any wait.
+The builder hears when that task closes, as with any wait, and runs the check again once that work lands: it fixes none of that task's work.
 Its report of a new version returns to the reviewer as any new head does, and a report with a new result at the same version returns once per verdict as an answer.
 The reviewer then reads the new result at that version, with the check's result the push condition names.
-A home on an older build drops the field, so a computer that runs work refuses such a review before sending it (`review-finding-waits-on.md`).
-`reviews.answerReturn.test.ts` holds this through the host's own wiring: the refusals, the link, no fix or card handoff, and both returns.
+A home on an older build drops the field,
+so a computer that runs work refuses such a report before sending it,
+and the reviewer reports with no validation and asks the first mate rather than record the finding without its wait.
+A computer that runs work on an older build drops the field from the report it sends,
+so a review runs there only once that computer lists `review-finding-waits-on`:
+until then the review waits for its update,
+as any turn that computer is too old for (`docs/helper.md`,
+"Waiting for its update";
+`review-finding-waits-on.md`).
+`reviews.answerReturn.test.ts` holds this through the host's own wiring:
+the refusals,
+a refused report that writes nothing,
+the link,
+no fix or card handoff,
+both returns,
+and the owner's landing that resumes the builder while the change stays held until the review clears the revised version.
+`toolCallbacks.test.ts` and `placedReach.test.ts` hold the two older-build directions.
 
 ### When a change outgrows its plan
 

@@ -414,10 +414,9 @@ export class ReportIntake {
     const { validation: _validation, ...declaration } = declared;
     const facts = input.kind !== "run" && input.kind !== "review";
     const reports = !facts || declaresBesideValidation(declaration);
-    // A facts record's report that declares more is checked before the
-    // record is written: a refusal after the write would leave the record
-    // standing, and the crewmate's retry of the whole report would then be
-    // refused as stale. A run's or a review's own refusals come first.
+    // A facts record's report that declares more is checked before anything
+    // else; a run's or a review's own refusals come first. Each report is
+    // taken again in the same write as its record, below.
     if (facts && reports) {
       reportWords(text);
       this.checkDeclaration(task, declaration);
@@ -510,7 +509,9 @@ export class ReportIntake {
     }
     // #2120: an auto-fix finding the builder already got at this version,
     // with no answer or reply of the captain's since (the reviewer's own
-    // permissions aside), is not sent again; the reviewer asks the captain or drops it.
+    // permissions aside), is not sent again; the reviewer asks the captain,
+    // drops it, or keeps it waiting on the open task that owns its cause,
+    // whose work the builder checks again once it lands and never fixes.
     if (input.kind === "review" && builder && assigned) {
       const repeated = repeatedFixes({
         validation: builder.delivery?.liveValidation,
@@ -526,7 +527,7 @@ export class ReportIntake {
       if (repeated.length)
         // i18n-exempt: refusal served only to the reviewer crewmate
         throw new Error(
-          `Live validation refused: nothing was recorded. ${repeated.length === 1 ? `Finding ${repeated[0]} already went` : `Findings ${repeated.join(", ")} already went`} to the builder as auto-fix at this version (${assigned.head.slice(0, 7)}, evidence revision ${assigned.revision}), and the captain has not answered or replied under your card since. A finding the builder already has from this version stays out of a new record until the builder answers it; once its answer disputes it, says it cannot make it or leaves it unmade, record it as ask-user for the captain, or drop it if the answer settles it. When an open task other than this change owns its cause, as when a check the project requires before a push fails in that task's work, keep it instead with that task's key in waitsOn, which asks the captain nothing. Findings with new ids still go to the builder as fixes. Record the review again.`,
+          `Live validation refused: nothing was recorded. ${repeated.length === 1 ? `Finding ${repeated[0]} already went` : `Findings ${repeated.join(", ")} already went`} to the builder as auto-fix at this version (${assigned.head.slice(0, 7)}, evidence revision ${assigned.revision}), and the captain has not answered or replied under your card since. A finding the builder already has from this version stays out of a new record until the builder answers it; once its answer disputes it, says it cannot make it or leaves it unmade, record it as ask-user for the captain, or drop it if the answer settles it. When an open task other than this change owns its cause, as when a check the project requires before a push fails in that task's work, keep it instead with that task's key in waitsOn, which asks the captain nothing: the builder runs the check again once that work lands and never fixes it. Findings with new ids still go to the builder as fixes. Record the review again.`,
         );
     }
     // A finding waiting on other work holds the change on that work's task.
@@ -545,11 +546,22 @@ export class ReportIntake {
             publication: await this.publishedFrom(current),
           }),
     };
-    const linked = this.recordWithWaits(owner.id, input, context, waits);
-    if (currentHead !== undefined)
-      this.options.tasks.delivery.recordChangeEvidence(owner.id, { validationHead: currentHead });
-    // The reviewer's typed review is this turn's verdict (INF-1875); the
-    // turn's end records it on the builder.
+    let linked: string[] = [];
+    const write = () => {
+      linked = this.recordWithWaits(owner.id, input, context, waits);
+      if (currentHead !== undefined)
+        this.options.tasks.delivery.recordChangeEvidence(owner.id, { validationHead: currentHead });
+    };
+    // A report is taken in the same write as its record and the waits its
+    // findings name, after the record's own refusals: a refusal of the
+    // report leaves none of them, so a retry of the whole report is never
+    // refused as stale (`recordExplicitReport`).
+    let reported: string | undefined;
+    if (reports)
+      reported = this.recordExplicitReport(task, text, summary, declaration, responseText, write);
+    else this.options.tasks.atomic(write, () => {});
+    // The reviewer's typed review is this turn's verdict (INF-1875), once its
+    // report is taken; the turn's end records it on the builder.
     if (input.kind === "review") task.turnReview = input;
     const recorded = this.options.tasks.get(owner.id)?.delivery?.liveValidation;
     const revision = validationRevision(recorded);
@@ -564,12 +576,12 @@ export class ReportIntake {
       input.kind === "plan"
         ? `scenario revision ${scenarioRevision} (evidence revision ${revision})${retired}`
         : `evidence revision ${revision}`;
-    if (!reports)
+    if (reported === undefined)
       return `Validation ${input.kind} recorded at ${recordedAt}.${approvedFrom || " This records facts, not a finished-work report or permission."} Continue the task; report when the first mate must act.`;
     // INF-11899 part F: a run no read could judge past inconclusive says so
     // at once, with what passes, instead of waiting on a reader.
     const held = input.kind === "run" ? proofReadHold(recorded) : undefined;
-    return `${this.recordExplicitReport(task, text, summary, declaration, responseText)} Validation recorded at ${recordedAt}.${approvedFrom}${held ? ` ${held.words}` : ""}${waitsReceipt(waits, linked)}`;
+    return `${reported} Validation recorded at ${recordedAt}.${approvedFrom}${held ? ` ${held.words}` : ""}${waitsReceipt(waits, linked)}`;
   }
 
   /**
@@ -610,10 +622,10 @@ export class ReportIntake {
 
   /**
    * Records a validation input, and for a review whose findings wait on
-   * other work, links the change it reads to that work in the same write
-   * (docs/delivery-rigor.md, "A finding that waits on other work"): a link
-   * that would close a cycle refuses the record too. Returns the tasks newly
-   * linked.
+   * other work, links the change it reads to that work (docs/delivery-rigor.md,
+   * "A finding that waits on other work"), inside the caller's one write: a
+   * link that would close a cycle refuses the record too. Returns the tasks
+   * newly linked.
    */
   private recordWithWaits(
     ownerId: string,
@@ -621,22 +633,13 @@ export class ReportIntake {
     context: Parameters<TaskService["delivery"]["recordLiveValidation"]>[2],
     waits: readonly TaskRecord[],
   ): string[] {
-    const record = () => this.options.tasks.delivery.recordLiveValidation(ownerId, input, context);
-    if (!waits.length) {
-      record();
-      return [];
-    }
+    this.options.tasks.delivery.recordLiveValidation(ownerId, input, context);
+    if (!waits.length) return [];
     try {
-      return this.options.tasks.atomic(
-        () => {
-          record();
-          return this.options.tasks.graph.linkWaits(
-            ownerId,
-            waits.map((wait) => wait.id),
-            "crewmate",
-          );
-        },
-        () => {},
+      return this.options.tasks.graph.linkWaits(
+        ownerId,
+        waits.map((wait) => wait.id),
+        "crewmate",
       );
     } catch (caught) {
       if (caught instanceof TaskGraphRefusal)
@@ -662,35 +665,50 @@ export class ReportIntake {
     summary?: string,
     declared?: ReportDeclaration,
     responseText = text,
+    /** A run's or a review's record, written first in the report's own write (`recordValidationReport`). */
+    record?: () => void,
   ): string {
-    const report = reportWords(text);
-    const declaration = this.checkDeclaration(task, declared);
-    // The crewmate step (INF-1610): the last running work of a captain's
-    // message reports finished with no card answering it, so its crewmate
-    // is asked once for that card; a second finished report is its reason.
-    if (declaration?.finished && this.host.askEnding.crewmateStep(task.id).length > 0) {
-      throw new Error(CREWMATE_ANSWER_ASK);
-    }
+    const accept = () => {
+      const report = reportWords(text);
+      const declaration = this.checkDeclaration(task, declared);
+      // The crewmate step (INF-1610): the last running work of a captain's
+      // message reports finished with no card answering it, so its crewmate
+      // is asked once for that card; a second finished report is its reason.
+      if (declaration?.finished && this.host.askEnding.crewmateStep(task.id).length > 0) {
+        throw new Error(CREWMATE_ANSWER_ASK);
+      }
+      return { report, declaration };
+    };
+    // Without a record the report is checked before the write opens; with
+    // one, after the record's own refusals and inside the same write, so a
+    // refused report leaves the record, its waits and the report unwritten.
+    const checked = record ? undefined : accept();
     const heldSummary = summary?.replace(/\s+/g, " ").trim();
-    const { linked, responseReceipts } = this.options.tasks.atomic(
-      () => ({
-        // Saved now, counted at the turn's end (INF-3165): a turn the
-        // provider fails after this call keeps the words on the record, and
-        // its retry names them (docs/inbox.md, "A report a failed turn
-        // kept"). A refused report rolls it back with the rest.
-        held: this.options.tasks.turns.holdReport(task.id, {
-          text: report,
-          ...(heldSummary ? { summary: heldSummary } : {}),
-        }),
-        responseReceipts: (declaration?.responses ?? []).map((response) =>
-          this.options.inbox.submitResponse(
-            response,
-            { task: task.id, session: task.session?.recordPath() ?? null },
-            responseText,
+    const { report, declaration, linked, responseReceipts } = this.options.tasks.atomic(
+      () => {
+        record?.();
+        const { report, declaration } = checked ?? accept();
+        return {
+          report,
+          declaration,
+          // Saved now, counted at the turn's end (INF-3165): a turn the
+          // provider fails after this call keeps the words on the record, and
+          // its retry names them (docs/inbox.md, "A report a failed turn
+          // kept"). A refused report rolls it back with the rest.
+          held: this.options.tasks.turns.holdReport(task.id, {
+            text: report,
+            ...(heldSummary ? { summary: heldSummary } : {}),
+          }),
+          responseReceipts: (declaration?.responses ?? []).map((response) =>
+            this.options.inbox.submitResponse(
+              response,
+              { task: task.id, session: task.session?.recordPath() ?? null },
+              responseText,
+            ),
           ),
-        ),
-        linked: this.linkReportedWaits(task, declaration?.waitsOn, declaration?.stop),
-      }),
+          linked: this.linkReportedWaits(task, declaration?.waitsOn, declaration?.stop),
+        };
+      },
       () => {},
     );
     // A later report in one turn joins the earlier ones, in the order sent: a

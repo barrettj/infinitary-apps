@@ -1289,4 +1289,99 @@ describe("a finding whose cause another open task owns", () => {
       env.repo.dispose();
     }
   });
+
+  // A refused report leaves nothing of its review behind: no record, no
+  // wait and no verdict for the turn's end to settle.
+  it("writes nothing of a review whose report is refused", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks, taskId, reviewId, specs, ops } = env;
+      const owner = seedTask(tasks, {
+        id: "owner",
+        title: "Repair the failing speech test",
+        status: "running",
+      });
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      const verdicts = () => tasks.get(taskId)?.delivery?.liveValidation?.reviews.length;
+      const before = verdicts();
+      await expect(
+        (specs[1] as CrewmateSpec).onReport?.("The answer leaves a finding.", undefined, {
+          validation: typedReview(tasks, reviewId, {
+            code: "findings",
+            findings: [{ ...F1, waitsOn: owner.key }],
+          }),
+          waitsOn: ["no-such-task"],
+        }),
+      ).rejects.toThrow();
+      expect(verdicts()).toBe(before);
+      expect(tasks.graph.waitingOn(taskId)).toEqual([]);
+      expect(tasks.graph.waitingOn(reviewId)).toEqual([]);
+      const wakes = ops.length;
+      await reportTurn(env.reviewer, reviewId, "The answer leaves a finding.");
+      await tick();
+      expect(verdicts()).toBe(before);
+      expect(tasks.graph.waitingOn(taskId)).toEqual([]);
+      expect(ops.slice(wakes).join("\n")).toContain("so no verdict was recorded");
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // The owner's work landing resumes the builder as any closed wait does;
+  // the change stays held until the review reads the passing result at the
+  // revised version.
+  it("keeps the change held after the owner lands until the review clears the revised version", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks, taskId, reviewId, specs, supervisor, builder, reviewer } = env;
+      const owner = seedTask(tasks, {
+        id: "owner",
+        title: "Repair the failing speech test",
+        status: "running",
+      });
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
+      expect(tasks.get(taskId)?.delivery?.reviewVerdict).toBe("findings");
+
+      const turns = builder.promptCalls.length;
+      tasks.close(owner.id, { status: "done", reason: "merged", actor: "captain" });
+      await supervisor.watch.sweepGates(Date.now());
+      await tick();
+      expect(builder.promptCalls).toHaveLength(turns + 1);
+      expect(builder.promptCalls.at(-1)).toBe(
+        `${owner.key} "Repair the failing speech test", which your task could not merge before, is done. Carry on from where you stopped.`,
+      );
+      expect(tasks.graph.waitingOn(taskId)).toEqual([]);
+      expect(tasks.get(taskId)?.delivery?.reviewVerdict).toBe("findings");
+
+      const revised = await commit(env, "Bring the branch up to date with the repair");
+      const passed = "The suite passed at the updated version.";
+      await specs[0]?.onReport?.(passed);
+      await reportTurn(builder, taskId, passed);
+      await tick();
+      expect(env.rereads().at(-1)).toContain(passed);
+      expect(tasks.get(reviewId)?.delivery?.headSha).toBe(revised);
+      expect(tasks.get(taskId)?.delivery?.reviewVerdict).toBe("findings");
+
+      await reviewTurn({ tasks, specs }, reviewer, 1, reviewId, "verdict: pass\nrisk: low", {
+        code: "clear",
+        findings: [],
+      });
+      await tick();
+      expect(tasks.get(taskId)?.delivery?.liveValidation?.reviews.at(-1)).toMatchObject({
+        head: revised,
+        code: "clear",
+      });
+      expect(tasks.get(taskId)?.delivery?.reviewVerdict).toBe("pass");
+      expect(env.asks()).toEqual([]);
+    } finally {
+      env.repo.dispose();
+    }
+  });
 });

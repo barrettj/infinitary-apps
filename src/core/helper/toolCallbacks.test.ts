@@ -82,11 +82,11 @@ describe("toolCallbacks", () => {
   it("sends a review finding's waitsOn only to a home that keeps it", async () => {
     const tasks = new PlacedTasks(scratchDir("infinitary-tool-callbacks-"));
     const folders = tasks.ensure(TASK);
-    const asked: string[] = [];
+    const asked: { channel: string; fields: Record<string, unknown> }[] = [];
     const asks: TaskAsks = {
       task: TASK,
-      call: async (channel) => {
-        asked.push(channel);
+      call: async (channel, fields) => {
+        asked.push({ channel, fields: fields as Record<string, unknown> });
         return { text: "Report kept." };
       },
       withDeadline: (_channel, run, toolSignal) => run(toolSignal ?? new AbortController().signal),
@@ -96,8 +96,14 @@ describe("toolCallbacks", () => {
       validation: {
         kind: "review",
         head: "a".repeat(40),
-        evidenceRevision: 0,
+        revision: 0,
         code: "findings",
+        coverage: "complete",
+        coverageReason: "No running surface exists in this change.",
+        effects: [],
+        omitted: [],
+        verdict: "no-surface",
+        reason: "The suite is the change's only proof.",
         findings: [
           {
             id: "F1",
@@ -113,8 +119,9 @@ describe("toolCallbacks", () => {
     } as unknown as Parameters<NonNullable<ReturnType<typeof toolCallbacks>["onReport"]>>[2];
 
     const older = toolCallbacks(asks, folders, { tasks, homeChanges: () => ["crew-stop"] });
+    // The refusal never has the reviewer record the finding without its wait.
     expect(await older.onReport?.("The suite still fails.", "Suite fails", declared)).toBe(
-      `Refused: the computer where your first mate lives runs an older Infinitary that cannot keep a review finding's waitsOn. Nothing was reported; ${appTool("report")} again without waitsOn, and name the task that finding waits on in its text.`,
+      `Refused: the computer where your first mate lives runs an older Infinitary that cannot keep a review finding's waitsOn, so nothing was reported: recorded without it, that finding would go to the builder as a fix. Leave the review unrecorded: ${appTool("report")} again with no validation, with needs_firstmate naming the task that finding waits on and that Infinitary on the computer where your first mate lives must be updated to keep that wait, and end your turn.`,
     );
     expect(asked).toEqual([]);
 
@@ -125,7 +132,15 @@ describe("toolCallbacks", () => {
     expect(await newer.onReport?.("The suite still fails.", "Suite fails", declared)).toBe(
       "Report kept.",
     );
-    expect(asked).toEqual(["inf:work:report"]);
+    expect(asked.map(({ channel }) => channel)).toEqual(["inf:work:report"]);
+    // The home reads the wait the reviewer asked for, never a fix or a question.
+    const report = workRequests["inf:work:report"].request.parse([
+      { task: TASK, ...asked[0]?.fields },
+    ])[0];
+    expect(report.declared?.validation).toMatchObject({
+      kind: "review",
+      findings: [{ id: "F1", action: "auto-fix", waitsOn: "APP-90" }],
+    });
   });
 
   // story-sections.md (INF-8259): an older home's strict story schema
