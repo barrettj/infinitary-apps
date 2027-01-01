@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 import { ciModeRefusal } from "./scripts/checks-mode.ts";
@@ -79,16 +79,25 @@ if (process.argv[2] === "test" && !process.env.CI) {
     // Playwright reads each filter as a case-insensitive pattern over full paths, so a bare
     // devices.spec.ts also selects the application lane's installed-devices.spec.ts.
     const patterns = filters.map((arg) => new RegExp(arg.replace(/:\d+(?::\d+)?$/, ""), "i"));
+    const named = new Set(files.map((file) => resolve(file)));
     const selected = [
-      ...files,
-      ...[...laneFiles("parallel"), ...laneFiles("desktop")].filter((file) =>
-        patterns.some((pattern) => pattern.test(resolve(root, file))),
-      ),
-    ];
+      ...new Set([
+        ...named,
+        ...[...laneFiles("parallel"), ...laneFiles("desktop")]
+          .map((file) => resolve(root, file))
+          .filter((file) => patterns.some((pattern) => pattern.test(file))),
+      ]),
+    ].map((file) => relative(process.cwd(), file));
     const parallel = selected.filter(isParallelJourney);
-    if (parallel.length && parallel.length !== selected.length) {
+    const desktop = selected.filter((file) => !isParallelJourney(file));
+    if (parallel.length && desktop.length) {
       throw new Error(
         "Run desktop specs separately from styles, renderer and application specs. " +
+          `This run selects parallel ${parallel.join(", ")} and desktop ${desktop.join(", ")}. ` +
+          (selected.length > named.size
+            ? "A bare file name selects every spec whose path contains it, so name each file " +
+              "by its path, such as tests/e2e/devices.spec.ts. "
+            : "") +
           "Run the parallel specs first with --no-deps, then run the desktop specs on their own.",
       );
     }

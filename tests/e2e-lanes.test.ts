@@ -404,7 +404,14 @@ it("guards local lane selection before Playwright can run extra journeys", () =>
     [["--", application, desktop], "Full end-to-end runs are CI-only"],
     [["-j4", application, desktop], "Run desktop specs separately"],
     // A desktop journey's bare name that also matches installed-devices.spec.ts.
-    [["devices.spec.ts"], "Run desktop specs separately"],
+    [
+      ["devices.spec.ts"],
+      "selects parallel tests/e2e/installed-devices.spec.ts and desktop tests/e2e/devices.spec.ts",
+    ],
+    [
+      ["--no-deps", "devices.spec.ts"],
+      "A bare file name selects every spec whose path contains it",
+    ],
     [["tests/renderer/detailsReveal.spec.ts"], "Add --no-deps"],
   ] as const) {
     const result = run([...args]);
