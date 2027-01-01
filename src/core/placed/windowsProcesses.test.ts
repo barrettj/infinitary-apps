@@ -3,10 +3,13 @@ import type { ProcessReading } from "./processResources";
 import {
   imagesFromSystemInformation,
   jobHoldsTree,
+  joinStarted,
+  type Native,
   processesFromSystemInformation,
   setGroupsFromJobs,
   vmmemWslResidentBytes,
   type WindowsImage,
+  windowsBirth,
 } from "./windowsProcesses";
 
 // Windows has no process groups, so a program's group is the smallest job the
@@ -199,5 +202,40 @@ describe("whether a page start's job holds its shell and all it started", () => 
   it("does not, when another program now holds the leader's number or it has ended", () => {
     expect(jobHoldsTree(rows, [100, 110, 120], 100, "win:99", hosts)).toBe(false);
     expect(jobHoldsTree(rows.slice(1), [110, 120], 100, "win:100", hosts)).toBe(false);
+  });
+});
+
+describe("a program a page start's leader started before it joined its job", () => {
+  it("joins only while it still has the birth the table read, never a later program under its number", () => {
+    const row = (pid: number, parent: number, created: bigint): ProcessReading => ({
+      pid,
+      parent,
+      group: 0,
+      started: windowsBirth(created),
+      residentBytes: 0,
+    });
+    // The launcher 100 leads; its bash 110 ended and another program took
+    // its number since the table was read; that bash's 120 still runs.
+    const rows = [row(100, 4, 10n), row(110, 100, 11n), row(120, 110, 12n)];
+    const createdNow = new Map([
+      [100, 10n],
+      [110, 99n],
+      [120, 12n],
+    ]);
+    const joined: number[] = [];
+    const native = {
+      openProcess: (_access: number, _inherit: number, pid: number) => ({ pid }),
+      closeHandle: () => 1,
+      processTimes: (process: { pid: number }, created: Buffer) => {
+        created.writeBigInt64LE(createdNow.get(process.pid) ?? 0n, 0);
+        return 1;
+      },
+      assign: (_job: unknown, process: { pid: number }) => {
+        joined.push(process.pid);
+        return 1;
+      },
+    } as unknown as Native;
+    joinStarted("job", 100, rows, native);
+    expect(joined).toEqual([120]);
   });
 });

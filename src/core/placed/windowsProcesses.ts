@@ -360,7 +360,7 @@ export function crewJobName(key: string): string {
 export type SavedCrewTask = CrewTask & { pid: number; started: string };
 
 type Handle = unknown;
-type Native = {
+export type Native = {
   querySystem: (kind: number, buffer: Buffer, size: number, needed: number[]) => number;
   tcpTable: (
     buffer: Buffer | null,
@@ -673,10 +673,10 @@ export function programName(image: string): string {
   return basename(image.replace(/\\/g, "/"));
 }
 
-function birthOf(process: Handle): string | undefined {
+function birthOf(process: Handle, native: Native = system()): string | undefined {
   const created = Buffer.alloc(8);
   const ignored = Buffer.alloc(8);
-  if (!system().processTimes(process, created, Buffer.alloc(8), ignored, Buffer.alloc(8)))
+  if (!native.processTimes(process, created, Buffer.alloc(8), ignored, Buffer.alloc(8)))
     return undefined;
   return windowsBirth(created.readBigInt64LE(0));
 }
@@ -785,13 +785,14 @@ function onRun<T, U>(
   access: number,
   unknown: U,
   act: (process: Handle, native: Native) => T,
+  given?: Native,
 ): T | U | "other" {
   try {
-    const native = system();
+    const native = given ?? system();
     const process = native.openProcess(access, 0, pid);
     if (!process) return unknown;
     try {
-      const born = birthOf(process);
+      const born = birthOf(process, native);
       if (born === undefined) return unknown;
       return born === birth ? act(process, native) : "other";
     } finally {
@@ -805,10 +806,15 @@ function onRun<T, U>(
 /**
  * The programs the leader started before it joined its job, and theirs:
  * the app can only put a program in a job once it runs, by which time it
- * may have started one (Git Bash's launcher starts its bash at once).
+ * may have started one (Git Bash's launcher starts its bash at once). The
+ * table and the system's functions are given only by tests.
  */
-function joinStarted(job: Handle, leader: number): void {
-  const rows = readWindowsTable();
+export function joinStarted(
+  job: Handle,
+  leader: number,
+  rows = readWindowsTable(),
+  native?: Native,
+): void {
   if (!rows) return;
   const children = new Map<number, ProcessReading[]>();
   for (const row of rows) children.set(row.parent, [...(children.get(row.parent) ?? []), row]);
@@ -823,7 +829,8 @@ function joinStarted(job: Handle, leader: number): void {
       row.started,
       PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
       undefined,
-      (process, native) => native.assign(job, process),
+      (process, calls) => calls.assign(job, process),
+      native,
     );
     pending.push(...(children.get(row.pid) ?? []));
   }

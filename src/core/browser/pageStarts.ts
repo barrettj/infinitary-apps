@@ -97,16 +97,41 @@ const WINDOWS_GATE = "IFS= read -r _ || exit 125; exec </dev/null";
 /**
  * What in the environment bash runs before a script's first line, and so
  * before `WINDOWS_GATE`: its startup file, exported functions, which can
- * take the names of the gate's own builtins, and options that can trace
- * through a prompt's commands. The gate's shell starts without them, and
- * the command's own shell, started once the gate opens, has them back.
+ * take the names of the gate's own builtins, and the shell options it reads
+ * there, tracing through a prompt's commands among them.
  */
 const EARLY_BASH = /^(BASH_ENV|BASHOPTS|SHELLOPTS)$|^BASH_FUNC_/;
+
+/** Where the gate's shell keeps the person's shell options, which its own would replace. */
+const OPTIONS_ASIDE = [
+  ["SHELLOPTS", "INFINITARY_SHELLOPTS"],
+  ["BASHOPTS", "INFINITARY_BASHOPTS"],
+] as const;
+
+/**
+ * After `WINDOWS_GATE`, where the environment holds any of `EARLY_BASH`:
+ * the gate's shell started privileged (`-p`), so it read none of them, yet
+ * passes the startup file and functions on as they are, and the options
+ * wait under `OPTIONS_ASIDE`. It sets those again and leaves privileged
+ * mode, and the command runs in a bash of its own, inside the job, which
+ * reads them all as any bash does. No value is ever on a command line.
+ */
+// i18n-exempt: shell lines the app runs, never shown to a person.
+const AFTER_GATE = `set +p; IFS=:
+[ -z "\${INFINITARY_SHELLOPTS-}" ] || { shopt -so $INFINITARY_SHELLOPTS; export SHELLOPTS; }
+[ -z "\${INFINITARY_BASHOPTS-}" ] || { shopt -s $INFINITARY_BASHOPTS; export BASHOPTS; }
+unset IFS INFINITARY_SHELLOPTS INFINITARY_BASHOPTS
+exec "$BASH" -c `;
 
 /** Why a Windows start ran nothing, in its log, which the crewmate reads. */
 // i18n-exempt: a log line served to the crewmate, never shown to a person.
 const UNHELD =
   "Infinitary did not run this command: Windows would not hold its shell in the start's own job, so stopping the browser could not have ended the programs it starts.\n";
+
+/** Why a Windows start ran nothing while the last one's programs run on, in its log. */
+// i18n-exempt: a log line served to the crewmate, never shown to a person.
+const UNENDED =
+  "Infinitary did not run this command: Windows would not end the programs this task's last start began, and Infinitary tries again at the next stop.\n";
 
 export type PageStartsOptions = {
   /** A task's own folder on this computer; a task with none keeps no start. */
@@ -120,8 +145,10 @@ export type PageStartsOptions = {
   /** The system it runs on (tests); absent reads this computer's. */
   platform?: NodeJS.Platform;
   /** Where a start's shell leads its Windows job, and ends it (tests); absent, the app's own. */
-  jobs?: Pick<WindowsJobs, "lead" | "holdsAll" | "end">;
+  jobs?: StartJobs;
 };
+
+type StartJobs = Pick<WindowsJobs, "lead" | "holdsAll" | "end" | "started">;
 
 export class PageStarts {
   private readonly running = new Map<string, Running>();
@@ -181,13 +208,18 @@ export class PageStarts {
    */
   run(taskId: string, start: PageStart, target: AnswerTarget): Promise<StartOutcome> {
     const current = this.running.get(taskId);
-    // One that waits is shared; one that answered or exited, and no longer waits, is started again.
-    if (current && !current.answered && !current.exited && current.origin === start.origin)
-      return current.outcome;
+    // One that waits is shared; one that answered, exited or was stopped, and no longer waits, is started again.
+    const waits = current && !current.stopped && !current.answered && !current.exited;
+    if (current && waits && current.origin === start.origin) return current.outcome;
     if (current) this.stop(taskId);
     const folder = this.options.folderOf(taskId);
     const log = folder ? join(folder, PAGE_START_LOG) : undefined;
     if (!log) return Promise.resolve({ kind: "failed", exit: null, log: "" });
+    // A start whose job Windows would not end keeps its place, and none runs beside it.
+    if (this.running.has(taskId)) {
+      writeLog(log, UNENDED);
+      return Promise.resolve({ kind: "failed", exit: null, log });
+    }
     const platform = this.options.platform ?? hostPlatform();
     const windows = platform === "win32";
     let child: ChildProcess;
@@ -201,15 +233,22 @@ export class PageStarts {
       // killer on Linux, in a process group of its own, with the person's
       // environment and the folder the crewmate saved it in.
       const env = hostEnv();
-      const early = windows ? Object.keys(env).filter((name) => EARLY_BASH.test(name)) : [];
+      const early = windows && Object.keys(env).some((name) => EARLY_BASH.test(name));
+      for (const [name, aside] of OPTIONS_ASIDE) {
+        delete env[aside];
+        if (!early || env[name] === undefined) continue;
+        env[aside] = env[name];
+        delete env[name];
+      }
       // Windows starts no script by its name, so past the gate its Git Bash runs the one that goes inside.
       const inside =
         windows && enter
           ? `exec "$BASH" ${shellQuote(enter)} -c ${shellQuote(start.command)}`
           : start.command;
-      const script = windows ? `${WINDOWS_GATE}\n${afterGate(inside, env, early)}` : start.command;
-      for (const name of early) delete env[name];
-      const qos = atUtilityQos(sh, ["-c", script]);
+      const script = !windows
+        ? start.command
+        : `${WINDOWS_GATE}\n${early ? `${AFTER_GATE}${shellQuote(inside)}` : inside}`;
+      const qos = atUtilityQos(sh, early ? ["-p", "-c", script] : ["-c", script]);
       const command = asTaskProgram(qos.file, qos.args, platform, {
         owner: taskId,
         label: start.command,
@@ -270,13 +309,12 @@ export class PageStarts {
       const ended = (code: number | null, error?: Error) => {
         release();
         if (error) writeLog(log, `${error.message}\n`);
-        // On Windows a start keeps its record and job until the host stops
-        // it, whether its address answered or its shell exited first: the
+        // On Windows a start keeps its record and job until a stop ends that
+        // job, whether its address answered or its shell exited first: the
         // shell may exit while a program it left still runs, and the job's
         // birth keeps a reused PID out of it. Elsewhere the record goes on
         // shell exit, so a later stop never signals a recycled process-group id.
-        if (run.windows && !run.stopped && (run.answered || run.led !== undefined))
-          run.exited = true;
+        if (run.windows && (run.answered || run.led !== undefined)) run.exited = true;
         else if (this.running.get(taskId) === run) this.running.delete(taskId);
         settle(run.stopped ? { kind: "stopped" } : { kind: "failed", exit: code, log });
       };
@@ -301,23 +339,40 @@ export class PageStarts {
     return run.outcome;
   }
 
-  /** Stop the program the host started for this task, if one runs; never anything else. */
+  /**
+   * Stop the program the host started for this task, if one runs; never
+   * anything else. One whose Windows job would not end keeps its record, so
+   * the next stop tries again.
+   */
   stop(taskId: string, signal: NodeJS.Signals = "SIGTERM"): void {
     this.afterTurn.delete(taskId);
     const run = this.running.get(taskId);
     if (!run) return;
     run.stopped = true;
-    this.running.delete(taskId);
     run.settle({ kind: "stopped" });
-    // On Windows only through what the app holds: the start's job, or else its
-    // shell's own handle, never a number another program may hold by now. A
-    // shell the gate refused exits at the end of its input.
-    const pid = run.child.pid;
-    if (!run.windows) killGroup(run, signal);
-    else if (run.led === undefined || !pid || !this.jobs.end(pid, run.led)) run.child.kill(signal);
+    if (this.end(run, signal)) this.running.delete(taskId);
+    else
+      console.warn(
+        `[task-browser] Windows would not end the programs task ${taskId}'s page start began; the next stop tries again`,
+      );
   }
 
-  private get jobs(): Pick<WindowsJobs, "lead" | "holdsAll" | "end"> {
+  /**
+   * End what a start began. On Windows only through what the app holds: the
+   * start's job, or the shell's own handle where it has none, as when the
+   * gate refused it and it exits at the end of its input; never a number
+   * another program may hold by now. False where Windows would not end the job.
+   */
+  private end(run: Running, signal: NodeJS.Signals): boolean {
+    const pid = run.child.pid;
+    if (!run.windows) killGroup(run, signal);
+    else if (run.led === undefined || !pid) run.child.kill(signal);
+    // A job no longer kept has no program left in it (`WindowsJobs.members`).
+    else return this.jobs.started(pid) !== run.led || this.jobs.end(pid, run.led);
+    return true;
+  }
+
+  private get jobs(): StartJobs {
     return this.options.jobs ?? windowsJobs;
   }
 
@@ -371,17 +426,6 @@ export class PageStarts {
   stopAll(): void {
     for (const taskId of [...this.running.keys()]) this.stop(taskId, "SIGKILL");
   }
-}
-
-/**
- * The command the gate lets run: where the environment held what bash runs
- * first (`EARLY_BASH`), in a shell of its own that has it back.
- */
-function afterGate(command: string, env: NodeJS.ProcessEnv, early: readonly string[]): string {
-  if (early.length === 0) return command;
-  const given = early.map((name) => shellQuote(`${name}=${env[name] ?? ""}`)).join(" ");
-  // i18n-exempt: a shell line the app runs, never shown to a person.
-  return `exec /usr/bin/env ${given} "$BASH" -c ${shellQuote(command)}`;
 }
 
 /** One line more in a start's log; a log that cannot be written loses only that line. */
