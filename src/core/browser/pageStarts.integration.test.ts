@@ -256,7 +256,7 @@ describe("a page's saved start", () => {
       folderOf: (taskId) => join(folders, taskId),
       // A POSIX shell stands in for Git Bash, which runs the same lines.
       platform: "win32",
-      enterOf: () => "/bin/sh",
+      windowsBash: () => "/bin/sh",
       jobs: {
         // The app is slow to make the job: the command waits for it.
         lead: () => {
@@ -281,6 +281,39 @@ describe("a page's saved start", () => {
     expect(readFileSync(ran, "utf8")).toBe("[]");
   });
 
+  it("on Windows, runs a contained task's command through its container's entry only once its shell leads the start's job", async () => {
+    const folders = scratchDir("infinitary-page-starts-");
+    const entered = join(folders, "entered");
+    const enter = join(folders, "enter");
+    writeFileSync(enter, `: > ${JSON.stringify(entered)}\nexec /bin/sh "$@"\n`, { mode: 0o755 });
+    let enteredFirst: boolean | undefined;
+    const starts = new PageStarts({
+      folderOf: (taskId) => join(folders, taskId),
+      // Bash stands in for Git Bash, which runs a container's entry as a script.
+      platform: "win32",
+      windowsBash: () => "/bin/bash",
+      enterOf: () => enter,
+      jobs: {
+        lead: () => {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+          enteredFirst = existsSync(entered);
+          return "win:1";
+        },
+        holdsAll: () => true,
+        end: () => false,
+        started: () => undefined,
+      },
+    });
+    started.push(starts);
+    const port = await freePort();
+    const target = answerTarget(`http://127.0.0.1:${port}/`);
+    if (!target) throw new Error("no target");
+    const outcome = await starts.run("t1", startFor(port, "exit 3", 20_000, folders), target);
+    expect(enteredFirst).toBe(false);
+    expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
+    expect(existsSync(entered)).toBe(true);
+  });
+
   it("on Windows, runs nothing and fails, saying why, where its job would not hold its shell and all it started", async () => {
     for (const jobs of [
       // Windows made no job for the shell.
@@ -293,7 +326,7 @@ describe("a page's saved start", () => {
         folderOf: (taskId) => join(folders, taskId),
         // A POSIX shell stands in for Git Bash, which runs the same lines.
         platform: "win32",
-        enterOf: () => "/bin/sh",
+        windowsBash: () => "/bin/sh",
         jobs,
       });
       started.push(starts);
@@ -336,7 +369,7 @@ describe("a page's saved start", () => {
         folderOf: (taskId) => join(folders, taskId),
         // Bash stands in for Git Bash, which reads the same environment.
         platform: "win32",
-        enterOf: () => "/bin/bash",
+        windowsBash: () => "/bin/bash",
         jobs: {
           lead: (pid) => {
             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
@@ -393,7 +426,7 @@ describe("a page's saved start", () => {
       const starts = new PageStarts({
         folderOf: (taskId) => join(folders, taskId),
         platform: "win32",
-        enterOf: () => "/bin/sh",
+        windowsBash: () => "/bin/sh",
         jobs: {
           lead: () => led,
           holdsAll: () => true,

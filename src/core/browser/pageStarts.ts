@@ -144,6 +144,8 @@ export type PageStartsOptions = {
   inside?: (taskId: string) => Promise<InsideLoopback | undefined>;
   /** The system it runs on (tests); absent reads this computer's. */
   platform?: NodeJS.Platform;
+  /** The Git Bash a Windows start runs in (tests); absent, the app's own (`windowsBash`). */
+  windowsBash?: () => string | undefined;
   /** Where a start's shell leads its Windows job, and ends it (tests); absent, the app's own. */
   jobs?: StartJobs;
 };
@@ -226,7 +228,7 @@ export class PageStarts {
     try {
       mkdirSync(join(log, ".."), { recursive: true, mode: 0o700 });
       const enter = this.options.enterOf?.(taskId);
-      const sh = windows ? windowsBash() : (enter ?? "/bin/sh");
+      const sh = windows ? (this.options.windowsBash ?? windowsBash)() : (enter ?? "/bin/sh");
       if (!sh) return Promise.resolve({ kind: "failed", exit: 127, log });
       const fd = openSync(log, "a", 0o600);
       // Below the window's priority, first for the system's out-of-memory
@@ -241,6 +243,7 @@ export class PageStarts {
         delete env[name];
       }
       // Windows starts no script by its name, so past the gate its Git Bash runs the one that goes inside.
+      // i18n-exempt: a shell line the app runs, never shown to a person.
       const inside =
         windows && enter
           ? `exec "$BASH" ${shellQuote(enter)} -c ${shellQuote(start.command)}`
