@@ -10,7 +10,7 @@ import { EVENT_SCREEN_QUESTION, eventScreen } from "../decisions/eventScreen";
 import { IntegrationSettingsStore, IntegrationsService, standInIntegration } from "../integrations";
 import { openInMemoryDatabase } from "../storage/db";
 import { FIRSTMATE_RECIPIENT, InboxStore } from "../storage/inboxStore";
-import { ScheduleStore } from "../storage/scheduleStore";
+import { foldedEvents, ScheduleStore } from "../storage/scheduleStore";
 import { Scheduler, type SchedulerOptions } from "./scheduler";
 import { integrationEvents, withTaskEvents } from "./taskEvents";
 import { renderWake } from "./wakes";
@@ -112,6 +112,10 @@ describe("Automation on an integration's event", () => {
     await tick();
     arrive(["a", "First"]);
     await tick();
+    // The run as it fired: none of its events joined it later.
+    const [fired] = scheduler.history(record.id);
+    if (!fired) throw new Error("the run was not recorded");
+    expect(foldedEvents(scheduler.run(record.id, fired.id)?.events)).toEqual({ folded: 0 });
     arrive(["b", "Second"], ["c", "Third"]);
     await tick();
     expect(inbox.allFor(FIRSTMATE_RECIPIENT)).toHaveLength(1);
@@ -122,6 +126,50 @@ describe("Automation on an integration's event", () => {
     const runs = scheduler.history(record.id);
     expect(runs).toHaveLength(1);
     expect(runs[0]?.catchUp).toBe(false);
+    // The same run, its times kept, counts the two that joined it apart from missed times.
+    const folded = scheduler.run(record.id, fired.id);
+    expect(folded).toMatchObject({
+      plannedAt: fired.plannedAt,
+      firedAt: fired.firedAt,
+      catchUp: false,
+      missed: 0,
+    });
+    expect(folded?.events?.map((item) => item.folded)).toEqual([undefined, true, true]);
+    expect(foldedEvents(folded?.events)).toEqual({ folded: 2 });
+  });
+
+  it("answers a run still waiting by its id however many screened runs came after it", async () => {
+    const { scheduler, arrive, tick } = setup(async (_rule, items) =>
+      items.map((item) =>
+        item.summary.startsWith("Skip") ? { ...item, screened: true as const } : item,
+      ),
+    );
+    const record = scheduler.create(
+      { kind: "event", integration: "Stand-in", event: "item_arrived", waitsFor: "real items" },
+      "Triage these: {{events}}",
+      true,
+      "Triage new items",
+    );
+    await tick();
+    arrive(["a", "First"]);
+    await tick();
+    const [waiting] = scheduler.history(record.id);
+    if (!waiting) throw new Error("the run was not recorded");
+    for (let index = 0; index < 50; index += 1) {
+      arrive([`skip-${index}`, `Skip ${index}`]);
+      await tick();
+    }
+    const recent = scheduler.history(record.id);
+    expect(recent).toHaveLength(50);
+    expect(recent.map((run) => run.state)).not.toContain("waiting");
+    expect(scheduler.run(record.id, waiting.id)).toMatchObject({
+      id: waiting.id,
+      state: "waiting",
+      plannedAt: waiting.plannedAt,
+      firedAt: waiting.firedAt,
+    });
+    // A run id binds to its own rule.
+    expect(scheduler.run("another-rule", waiting.id)).toBeUndefined();
   });
 
   it("listens again from now when its cursor is lost, sending nothing for the gap", async () => {

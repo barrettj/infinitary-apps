@@ -365,28 +365,20 @@ export class Scheduler {
         timeZone: timeZoneOf(record.spec),
         missed,
       });
-      this.options.store.recordFire(
-        {
-          scheduleId: record.id,
-          revision: record.revision,
-          plannedAt: record.nextFire,
-          firedAt: now,
-          catchUp,
-          missed,
-          prompt,
-          ...(record.source ? { sourceCommit: record.source.commit } : {}),
-        },
-        next,
-        now,
-        (run) =>
-          this.deliver(record, run, now, () =>
-            wakeOf(
-              record,
-              { prompt, catchUp, missed, run, plannedAt: record.nextFire, firedAt: now },
-              project,
-              this.repositoryOf(record),
-            ),
-          ),
+      const fire = {
+        scheduleId: record.id,
+        revision: record.revision,
+        plannedAt: record.nextFire,
+        firedAt: now,
+        catchUp,
+        missed,
+        prompt,
+        ...(record.source ? { sourceCommit: record.source.commit } : {}),
+      };
+      this.options.store.recordFire(fire, next, now, (run) =>
+        this.deliver(record, run, now, () =>
+          wakeOf(record, { ...fire, run }, project, this.repositoryOf(record)),
+        ),
       );
     }
   }
@@ -405,33 +397,20 @@ export class Scheduler {
     if (this.options.store.waiting(record.id).length > 0) return;
     const beat = this.options.heartbeat?.(now, record.prompt);
     if (!beat) return;
+    const fire = {
+      scheduleId: record.id,
+      revision: record.revision,
+      plannedAt: now,
+      firedAt: now,
+      catchUp: false,
+      missed: 0,
+      prompt: beat.prompt,
+    };
     const fired = this.options.store.recordFire(
-      {
-        scheduleId: record.id,
-        revision: record.revision,
-        plannedAt: now,
-        firedAt: now,
-        catchUp: false,
-        missed: 0,
-        prompt: beat.prompt,
-      },
+      fire,
       { nextFire: computeNextFire(record.spec, now), state: "enabled" },
       now,
-      (run) =>
-        this.deliver(record, run, now, () =>
-          wakeOf(
-            record,
-            {
-              prompt: beat.prompt,
-              catchUp: false,
-              missed: 0,
-              run,
-              plannedAt: now,
-              firedAt: now,
-            },
-            undefined,
-          ),
-        ),
+      (run) => this.deliver(record, run, now, () => wakeOf(record, { ...fire, run }, undefined)),
     );
     if (fired) beat.seen();
   }
@@ -833,40 +812,29 @@ export class Scheduler {
       missed: 0,
       events: eventsWords(kept),
     });
-    this.options.store.recordFire(
-      {
-        scheduleId: record.id,
-        revision: record.revision,
-        plannedAt: now,
-        firedAt: now,
-        catchUp: false,
-        missed: 0,
-        prompt,
-        events: items,
-      },
-      next,
-      now,
-      (run) =>
-        this.deliver(
-          rule,
-          run,
-          now,
-          () =>
-            wakeOf(
-              rule,
-              {
-                prompt,
-                catchUp: false,
-                missed: 0,
-                run,
-                plannedAt: now,
-                firedAt: now,
-                events: eventsFact(found, kept.length, rule.spec),
-              },
-              project,
-            ),
-          eventsWords(kept),
-        ),
+    const fire = {
+      scheduleId: record.id,
+      revision: record.revision,
+      plannedAt: now,
+      firedAt: now,
+      catchUp: false,
+      missed: 0,
+      prompt,
+      events: items,
+    };
+    this.options.store.recordFire(fire, next, now, (run) =>
+      this.deliver(
+        rule,
+        run,
+        now,
+        () =>
+          wakeOf(
+            rule,
+            { ...fire, run, events: eventsFact(found, kept.length, rule.spec) },
+            project,
+          ),
+        eventsWords(kept),
+      ),
     );
   }
 
@@ -882,7 +850,10 @@ export class Scheduler {
     const inbox = this.options.inbox;
     if (!inbox || run.inboxId === null) return false;
     const inboxId = run.inboxId;
-    const events = [...(run.events ?? []), ...fresh];
+    const events = [
+      ...(run.events ?? []),
+      ...fresh.map((item) => ({ ...item, folded: true as const })),
+    ];
     const delivered = events.filter((item) => !item.screened);
     const prompt = fillScheduleDetails(record.prompt, {
       plannedAt: run.plannedAt,
@@ -1367,6 +1338,12 @@ export class Scheduler {
     return this.options.store.runs(id).map((run) => runView(run, inbox));
   }
 
+  /** One run of a rule by its id while its record is kept, with where its delivery stands now. */
+  run(id: string, runId: number): RunView | undefined {
+    const run = this.options.store.run(id, runId);
+    return run && runView(run, this.options.inbox);
+  }
+
   /**
    * Delete one schedule with its history; idempotent, and the feed says so
    * once. Its deliveries no turn was handed yet are taken back; one a turn
@@ -1748,7 +1725,7 @@ export class Scheduler {
   }
 }
 
-/** A rule's scheduled wake: its prompt as sent, its authority, its run and times, the rule and its project. */
+/** A rule's scheduled wake: its prompt as sent, its authority, the rule and its project. */
 function wakeOf(
   record: ScheduleRecord,
   run: {

@@ -350,6 +350,20 @@ export const automationRunSchema = z.strictObject({
 });
 export type AutomationRun = z.infer<typeof automationRunSchema>;
 
+/**
+ * One run by its rule and id while its record is kept (`inf:automation:run`),
+ * however many newer runs the history lists before it.
+ */
+export const automationRunRecordSchema = automationRunSchema.extend({
+  /**
+   * How many of an event rule's delivered events joined its delivery while
+   * it waited unsent, after it fired; `events` counts them too. Absent on a
+   * scheduled run, whose folded occurrences `missed` counts.
+   */
+  folded: z.number().int().optional(),
+});
+export type AutomationRunRecord = z.infer<typeof automationRunRecordSchema>;
+
 /** The captain's save: a new rule without `id`, an edit with it. */
 export const automationSaveSchema = z.strictObject({
   id: z.string().min(1).optional(),
@@ -472,6 +486,8 @@ export type AutomationEventItem = {
    * run so it is never looked at again, and the history can show it.
    */
   screened?: true;
+  /** It joined the run's delivery while that waited unsent, after the run fired. */
+  folded?: true;
 };
 
 /**

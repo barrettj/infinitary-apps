@@ -5,10 +5,12 @@
       "kind": "improvement",
       "area": "firstmate",
       "title": "Your first mate knows exactly when each automation run was due",
-      "body": "Each automation run your first mate gets now names the run and the exact times it was planned for and fired. Your first mate can check a late run, or one that folded in missed times, against the automation's history before acting on it, so an automation meant for one hour can skip a run that arrives too late.",
+      "body": "Each automation run your first mate gets now names the run and the exact time it fired. A run on a schedule also names the time it was planned for; a run on an event is planned as it fires. Before acting, your first mate can look up that run: whether it caught up, how many missed times or new events folded into it, and where it stands. So an automation meant for one hour can skip a run that arrives too late, or one holding work folded in from earlier. A run can be looked up until the automation is deleted, for up to 30 days and 1,000 runs.",
       "noPicture": "The change is in what your first mate is told with each automation run; no screen looks different.",
       "noDocsSite": "The docs site describes automations as you set them up and read their history; what your first mate is told with each run is on no page.",
-      "provenance": { "origin": "change" }
+      "provenance": {
+        "origin": "change"
+      }
     }
   ],
   "exclusions": []

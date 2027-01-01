@@ -2,8 +2,9 @@ import type { Scenario } from "../mockProvider";
 import { sinceLastUser } from "../providerRequest";
 
 /**
- * Two clock rules whose runs reach the first mate: one on time, and one
- * whose next occurrence folded into its delivery while it waited unsent.
+ * Two clock rules and two event rules whose runs reach the first mate: of
+ * each kind, one as it fired and one that more folded into while it waited
+ * unsent.
  */
 export const WAKE_RECORD = {
   onTime: { name: "Hourly collector check", prompt: "Check this hour's collector totals." },
@@ -11,10 +12,12 @@ export const WAKE_RECORD = {
     name: "Half-hourly collector check",
     prompt: "Check the half hour's collector totals.",
   },
+  freshEvents: { name: "New item triage", prompt: "Triage these new items: {{events}}" },
+  foldedEvents: { name: "Item triage", prompt: "Triage these items: {{events}}" },
 } as const;
 
 /** A scheduled wake's rule and the run it delivers, as its words name them. */
-const NAMED_RUN = /\[fm-op\] scheduled by automation (\S+) "[^"]*", run (\d+)/g;
+const NAMED_RUN = /\[fm-op\] scheduled by automation (\S+) "[^"]*"[^\n]*?, run (\d+)/g;
 
 /** What the first mate was served: each turn's words, and each read of a run's record. */
 export type WakeRecordSeen = { turns: string[]; reads: string[] };

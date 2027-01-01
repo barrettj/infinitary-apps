@@ -13,6 +13,7 @@ But a scheduled wake named neither its run nor its times, so a delayed wake coul
   Home: the scheduled wake.
 - A wake queued before this change carries the run alone, and names `run <run>` with no times; one with no run reads as before.
 - `automation.history`'s line in the reads list now says each run carries its planned and fired times, whether it caught up and the occurrences folded in (`missed`), and that `run` takes the id a scheduled wake names as well as a listed run's.
+  With `run` it answers that run while its record is kept, however many newer runs the list shows first, and an event rule's run says how many of its events joined it while it waited (`folded`).
   Home: that read's description (`src/core/pi/appReads.ts`), listed on demand by `app_state` with `area: "reads"`.
 
 No rule is said twice: the wake names the facts, and the read's description says where their record is.
@@ -28,5 +29,5 @@ By hand, in `automation.history`'s line of the reads list:
   After: One automation rule's recent runs, newest first, each with its planned and fired times, whether it caught up, how many occurrences it folded in (missed), where its delivery stands, what it found and what it led to.
   Kept: every fact it named, with the times, catch-up and folded count added.
 - Before: The prompts are left out; run, a listed run's id, answers that one run whole, its prompt as sent included.
-  After: The prompts are left out; run, the id a scheduled wake or a listed run names, answers that one run whole, its prompt as sent included.
-  Kept: what `run` answers, now also taking the id a scheduled wake names.
+  After: The prompts are left out; run, the id a scheduled wake or a listed run names, answers that one run whole while its record is kept, however old, its prompt as sent included, and for an event rule how many of its events joined it while it waited (folded).
+  Kept: what `run` answers, now also taking the id a scheduled wake names, reaching a run older than the recent list and counting an event rule's folded events.
