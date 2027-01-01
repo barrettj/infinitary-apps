@@ -1402,8 +1402,8 @@ export class CrewmateCards {
     // A card refused after the pause, such as by the one-question rule read
     // again as it goes up, gives that browser back; a request card for the
     // same browser already up, this one included when a later step failed,
-    // keeps it waiting. When the browser could not be given back, its
-    // refusal says how the crewmate takes the request back itself.
+    // keeps it waiting. When the give-back is not confirmed, the refusal
+    // tells the crewmate how to take the request back itself.
     const result = paused
       ? paused.then((browser) =>
           Promise.resolve()

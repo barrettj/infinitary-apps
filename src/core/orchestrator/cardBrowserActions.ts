@@ -174,10 +174,14 @@ export class CardBrowserActions {
    * so a browser opened since keeps what it waits on, and one the captain
    * took in between stays theirs. Its refusal in those cases is the answer.
    *
-   * Returns the words that tell the crewmate how to take the request back
-   * itself when that same browser still waits on it, such as on a computer
-   * not yet updated or out of reach: nobody will see its request, and the
-   * idle ladder reads the wait as the captain's move.
+   * Returns the words that tell the crewmate not to wait on the card and
+   * how to take its request back itself when the owner did not confirm it
+   * went back, such as on a computer not yet updated or out of reach: nobody
+   * will see the request, and the idle ladder reads the wait as the
+   * captain's move. What the home knows of a browser on another computer
+   * can lag its pause there, as that computer tells its browser's news one
+   * at a time, so only a browser known to be replaced since, stopped, or
+   * held by the captain gets no words.
    */
   async giveBack(taskId: string, paused: TaskBrowserHandle): Promise<string | undefined> {
     try {
@@ -187,14 +191,15 @@ export class CardBrowserActions {
       console.warn(`Could not give back task ${taskId}'s paused browser:`, error);
     }
     const fact = this.options.browsers?.fact(taskId);
+    const standing = attachmentStanding(paused, fact);
     if (
-      fact?.state !== "open" ||
-      fact.control !== "waiting" ||
-      attachmentStanding(paused, fact) !== "same"
+      (standing === "same" &&
+        (fact?.state !== "open" || fact.control === "captain" || fact.control === "taking")) ||
+      (standing === "replaced" && (fact?.generation ?? 0) > paused.generation)
     )
       return undefined;
     // i18n-exempt: a card refusal served to the crewmate, not shown to a person
-    return `Your browser still waits on the captain for this card's request, which nobody will see: ${browserCommand("withdraw")} takes it back and keeps the browser as it is.`;
+    return `The captain will not see this card, so do not wait on it. If your browser commands still say the browser is paused for the captain's help, and no other card of yours asks the captain to take it, ${browserCommand("withdraw")} takes this card's request back and keeps the browser as it is.`;
   }
 
   /**
