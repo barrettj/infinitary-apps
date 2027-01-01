@@ -463,6 +463,15 @@ export class CrewmateCards {
     }
   }
 
+  /** Whether a card of the task asking the captain to take over its browser is up. */
+  private requestCardUp(taskId: string): boolean {
+    for (const card of this.host.cards.values()) {
+      if (card.taskId !== taskId) continue;
+      if (card.attachment?.kind === "browser" && card.attachment.handoff) return true;
+    }
+    return false;
+  }
+
   /**
    * The task's open merge card of its own change, as its crewmate put it up:
    * one with that merge, or one whose Merge the app holds (INF-4031).
@@ -1102,6 +1111,9 @@ export class CrewmateCards {
     // A revision of the request the captain holds the browser for redraws
     // where it docks beside the page; it pauses nothing again.
     const revisesHeld = handoff !== undefined && this.browser.holdsRequest(task.id, input.id);
+    // Read before the pause marks the browser waiting: only a pause this card
+    // made is given back when the card is refused after it.
+    const pausesHere = handoff !== undefined && !revisesHeld && this.browser.withCrewmate(task.id);
     const paused =
       handoff && !revisesHeld ? this.browser.pauseForCaptain(task.id, handoff) : undefined;
     const publish = (checked: boolean, risk?: RiskAssessment) => {
@@ -1377,8 +1389,18 @@ export class CrewmateCards {
         return reading === "running" ? `${shown} ${COMPLETION_REVISED_WHILE_RUNNING}` : shown;
       });
     const show = (risk?: RiskAssessment) => (gate ? gated(risk) : decideThenPublish(false, risk));
+    // A card refused after the pause, such as by the one-question rule read
+    // again as it goes up, gives the browser back; a request card of the task
+    // already up, this one included when a later step failed, keeps it waiting.
     const result = paused
-      ? paused.then(() => show())
+      ? paused.then(() =>
+          Promise.resolve()
+            .then(() => show())
+            .catch(async (refused: unknown) => {
+              if (pausesHere && !this.requestCardUp(task.id)) await this.browser.giveBack(task.id);
+              throw refused;
+            }),
+        )
       : show(riskDeclaration ? { declared: riskDeclaration } : undefined);
     return typeof result === "string" ? answer(result) : result.then(answer);
   }

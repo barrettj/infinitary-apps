@@ -273,11 +273,20 @@ it("counts a check its card's list no longer names as waiting no more", async ()
   await expect(h.request("early", "d:d-spell1", OTHER.id)).rejects.toThrow(
     /already asked as request ask-meter/,
   );
+  // A crewmate revises its card only in a turn, whose end brings the
+  // revision to the stage; until then the captain still sees both checks.
+  const turns = h.crewmate.promptCalls.length;
+  void h.supervisor.steer.steerCrewmate(h.taskId, "Ask about the sign-in check alone.");
+  await vi.waitFor(() => expect(h.crewmate.promptCalls.length).toBeGreaterThan(turns));
   await h.show({
     title: "Approve the sign-in check alone?",
     validationDecision: { request: "ask-1", action: APPROVE.id },
   });
+  await expect(h.request("while-shown", "d:d-spell1", OTHER.id)).rejects.toThrow(
+    /already asked as request ask-meter/,
+  );
   await endTurn(h.crewmate, h.taskId, "The meter check left the list.");
+  expect(h.supervisor.cards.shown(h.card.id)?.title).toBe("Approve the sign-in check alone?");
   await h.request("from-direction", "d:d-spell1", OTHER.id);
   expect(h.states()).toContainEqual({
     id: "from-direction",

@@ -46,12 +46,17 @@ export type ShownQuestion = {
  * Whether a card on the stack still asks what a decision was bound to: the
  * same offer, as the click gate reads it (`CardActions`), still with its
  * approval. A list revised to leave a check out binds only the rest anew.
+ * The version the captain sees counts beside a newer one its author's turn
+ * still holds back (`CardService.shown`): their click answers the one they see.
  */
-export function stackAsks(cards: { get(id: string): Card | undefined }): ShownQuestion["asks"] {
-  return ({ card, offer, action }) => {
-    const up = cards.get(card);
-    return up?.offerId === offer && up.actions.some((item) => item.id === action);
-  };
+export function stackAsks(cards: {
+  get(id: string): Card | undefined;
+  shown(id: string): Card | undefined;
+}): ShownQuestion["asks"] {
+  const offers = (up: Card | undefined, offer: string, action: string) =>
+    up?.offerId === offer && up.actions.some((item) => item.id === action);
+  return ({ card, offer, action }) =>
+    offers(cards.get(card), offer, action) || offers(cards.shown(card), offer, action);
 }
 
 /** The unanswered requests a card was put up to ask about. */
@@ -428,7 +433,7 @@ export function firstmateGapQuestion(
   },
   card: EmittedCardInput,
   now: number,
-  cards: { get(id: string): Card | undefined },
+  cards: Parameters<typeof stackAsks>[0],
 ): { body: string; record: (cardId: string, offer: Card | undefined) => void } | undefined {
   const binding = card.validationDecision;
   if (!binding) {

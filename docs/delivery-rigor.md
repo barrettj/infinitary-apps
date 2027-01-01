@@ -2177,9 +2177,14 @@ Every reader of a card's consents reads its gap question on the builder (`keptCo
 no automatic choice picks it,
 a call presses none of its buttons before reading it back and hearing the captain's yes,
 no reply marks it settled and no share link shows it.
-The builder never saw either card,
-so the app tells it which gaps the click accepted and which stay held (`validation-gaps-decided`);
-a click the host refuses tells it to ask about the current gap on its own card.
+The builder never saw either card, so the app tells it which gaps the click accepted and which stay held.
+After the first mate's card it hears that in a notice of its own (`validation-gaps-decided`).
+After the reviewer's card it hears it once, in the one review handoff that carries the captain's choice (`review-handoff` with `gaps`),
+which asks for no code change:
+while the review is open the builder reports without pushing and the host returns that report to the reviewer, even before the review's first verdict (`Reviews.returnToReview`);
+once the review has closed it goes on with its brief's next step.
+A click the host refuses tells it to ask about the current gap on its own card.
+While a card's author's turn holds a newer version back, the version the captain still sees keeps asking what it asked (`stackAsks`).
 A gap is asked on one card at a time:
 while a card still up offers a gap's approval,
 the host refuses that gap on any other card,

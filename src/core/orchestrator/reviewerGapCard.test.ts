@@ -69,18 +69,32 @@ type Browsers = NonNullable<CrewSupervisorOptions["browsers"]>;
 
 /**
  * An open task browser whose hand-off to the captain waits until the test
- * lets it go, as a real one waits on the host's pause.
+ * lets it go, as a real one waits on the host's pause. Its request marks it
+ * waiting at once and a withdrawal gives it back, as `BrowserControl` does.
  */
 function waitingBrowser() {
   let letGo: () => void = () => undefined;
   const paused = new Promise<void>((resolve) => {
     letGo = resolve;
   });
+  let control: "waiting" | undefined;
+  const close = vi.fn(async (input?: { withdraw?: true }) => {
+    if (!input?.withdraw || control !== "waiting")
+      return { text: "No request waits.", refused: "refused" as const };
+    control = undefined;
+    return { text: "Withdrew your request." };
+  });
   const browsers = {
-    forTask: () => ({}),
-    fact: () => ({ state: "open", session: "run-1", generation: 2 }),
+    forTask: () => ({ close }),
+    fact: () => ({
+      state: "open",
+      session: "run-1",
+      generation: 2,
+      ...(control ? { control } : {}),
+    }),
     withCaptain: () => false,
     requestHelp: vi.fn(async () => {
+      control = "waiting";
       await paused;
       return { ok: true as const, handle: { session: "run-1", generation: 2 } };
     }),
@@ -89,7 +103,12 @@ function waitingBrowser() {
     markSavedSignInFailed: vi.fn(() => false),
     grantSavedSignIn: vi.fn(async () => ({ ok: true as const })),
   };
-  return { browsers: browsers as unknown as Browsers, letGo: () => letGo() };
+  return {
+    browsers: browsers as unknown as Browsers,
+    letGo: () => letGo(),
+    close,
+    waiting: () => control === "waiting",
+  };
 }
 
 function tickedClick(ticked: string[]) {
@@ -281,6 +300,35 @@ describe("INA-30: the captain accepts a builder's proof gaps on its reviewer's c
     expect(h.supervisor.cards.shown(card.id)).toBeUndefined();
   });
 
+  it("returns the builder's report answering the click to the reviewer before its first verdict, and no other", async () => {
+    const h = await reviewingGaps();
+    const card = await reviewerGapCard(h);
+    const handoffs = () =>
+      h.reviewer.promptCalls.filter((text) => String(text).includes("Host handoff from"));
+    const builderReports = async (words: string) => {
+      await h.report(words);
+      await reportTurn(h.builder, h.builderId, words);
+    };
+    // A report before the verdict that answers no click waits for the verdict.
+    await h.supervisor.steer.steerCrewmate(h.builderId, "How is the gateway change?");
+    await tick();
+    await builderReports("Waiting on my review.");
+    expect(handoffs()).toHaveLength(0);
+
+    h.supervisor.cardActions.act(card.id, ACCEPT.id, "chrome", tickedClick(GAP_IDS));
+    await tick();
+    const answer = "The captain accepted all three gaps, so the change needs nothing more.";
+    await builderReports(answer);
+    await vi.waitFor(() => expect(handoffs()).toHaveLength(1));
+    expect(String(handoffs()[0])).toContain(answer);
+
+    // The click's one report went; the next waits for the verdict again.
+    await h.supervisor.steer.steerCrewmate(h.builderId, "Anything else?");
+    await tick();
+    await builderReports("Nothing else.");
+    expect(handoffs()).toHaveLength(1);
+  });
+
   it("keeps the card up when its review closes, and its click still records on the builder", async () => {
     const h = await reviewingGaps();
     const card = await reviewerGapCard(h);
@@ -409,7 +457,7 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
   });
 
   it("checks the gaps again after a browser hand-off waited on the captain", async () => {
-    const { browsers, letGo } = waitingBrowser();
+    const { browsers, letGo, close, waiting: browserWaits } = waitingBrowser();
     const h = await reviewingGaps({ browsers });
     const waiting = h.show({
       ...card,
@@ -449,10 +497,13 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
       builderCard.id,
     );
     expect(h.cardsOf(h.reviewId)).toEqual([]);
+    // No card asks the captain to take the browser, so it is the reviewer's again.
+    expect(close).toHaveBeenCalledWith({ withdraw: true });
+    expect(browserWaits()).toBe(false);
   });
 
   it("checks the builder's own gap card again after its hand-off waited, while its reviewer asked", async () => {
-    const { browsers, letGo } = waitingBrowser();
+    const { browsers, letGo, close, waiting: browserWaits } = waitingBrowser();
     const h = await reviewingGaps({ browsers });
     const waiting = h.specs[0]?.onCard?.({
       ...card,
@@ -482,6 +533,69 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
     );
     expect(JSON.stringify(h.permissions())).toBe(before);
     expect(h.cardsOf(h.builderId)).toEqual([]);
+    expect(close).toHaveBeenCalledWith({ withdraw: true });
+    expect(browserWaits()).toBe(false);
+  });
+
+  it("keeps the gaps asked while the reviewer's note waits behind the approval the captain sees", async () => {
+    const h = await reviewingGaps();
+    const reviewerCard = await reviewerGapCard(h);
+    // The reviewer's next turn withdraws its question as a note; the stage
+    // shows the approval until that turn ends.
+    await h.supervisor.steer.steerCrewmate(h.reviewId, "The builder asks about its gaps itself.");
+    await tick();
+    await h.show({
+      id: "gateway-gaps",
+      title: "The gap question is withdrawn",
+      body: "<p>The builder asks about its gaps itself.</p>",
+      actions: [],
+    });
+    expect(h.supervisor.cards.get(reviewerCard.id)?.actions).toEqual([]);
+    expect(h.supervisor.cards.shown(reviewerCard.id)?.actions.map((action) => action.id)).toContain(
+      ACCEPT.id,
+    );
+    const before = JSON.stringify(h.permissions());
+    await expect(
+      h.specs[0]?.onCard?.({
+        ...card,
+        id: "own-gap",
+        validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+      }),
+    ).rejects.toThrow(
+      `${GAP_IDS[0]} is already asked on card ${reviewerCard.id}, which is still up, and the captain answers it there.`,
+    );
+    expect(JSON.stringify(h.permissions())).toBe(before);
+    // The approval the captain still sees records the ticked exceptions.
+    h.supervisor.cardActions.act(reviewerCard.id, ACCEPT.id, "chrome", tickedClick(GAP_IDS));
+    await tick();
+    expect(GAP_IDS.map((id) => h.stateOf(id))).toEqual(["approved", "approved", "approved"]);
+  });
+
+  it("lets the builder ask once the reviewer's note reaches the stage", async () => {
+    const h = await reviewingGaps();
+    const reviewerCard = await reviewerGapCard(h);
+    await h.supervisor.steer.steerCrewmate(h.reviewId, "The builder asks about its gaps itself.");
+    await tick();
+    await h.show({
+      id: "gateway-gaps",
+      title: "The gap question is withdrawn",
+      body: "<p>The builder asks about its gaps itself.</p>",
+      actions: [],
+    });
+    await reportTurn(h.reviewer, h.reviewId, "Withdrew the gap question.");
+    expect(
+      h.supervisor.cards.shown(reviewerCard.id)?.actions.map((action) => action.id),
+    ).not.toContain(ACCEPT.id);
+    await h.specs[0]?.onCard?.({
+      ...card,
+      id: "own-gap",
+      validationDecision: { request: GAP_IDS[0] as string, action: ACCEPT.id },
+    });
+    const builderCard = h.cardsOf(h.builderId)[0];
+    if (!builderCard) throw new Error("the builder's gap card did not go up");
+    expect(h.permissions().find((item) => item.request.id === GAP_IDS[0])?.decision?.card).toBe(
+      builderCard.id,
+    );
   });
 
   it("refuses a gap whose check changed since it was asked", async () => {

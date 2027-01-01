@@ -34,6 +34,7 @@ import { LOCAL_MACHINE_ID } from "../session/session";
 import { declaredChoice } from "../storage/cardRowEnding";
 import { storyLedgerOf } from "../storage/changeProjection";
 import type { InboxRow } from "../storage/inboxStore";
+import type { TaskEvent } from "../storage/taskEventStore";
 import type {
   MergeAuthorization,
   MergeRepairAssessment,
@@ -1527,6 +1528,29 @@ export class Reviews {
   }
 
   /**
+   * The captain's click on the reviewer's own card that answered its
+   * builder's proof gaps before the review's first verdict (INA-30): the
+   * builder was told to report and that the report returns to the reviewer,
+   * which reads the answer there, so that one report returns as one after a
+   * verdict does. Any other report before the first verdict waits for it.
+   */
+  private gapAnswerBeforeVerdict(review: TaskRecord, builder: TaskRecord): TaskEvent | undefined {
+    if (builder.delivery?.reviewedAt) return undefined;
+    const answeredOn = new Set(
+      (builder.delivery?.liveValidation?.permissions ?? []).flatMap((item) =>
+        item.request.kind === "gap" && item.answer && item.decision ? [item.decision.card] : [],
+      ),
+    );
+    if (answeredOn.size === 0) return undefined;
+    return besidesPermissions(this.options.tasks.timeline(review.id)).findLast(
+      (event) =>
+        isCaptainAnswer(event) &&
+        typeof event.data?.cardId === "string" &&
+        answeredOn.has(event.data.cardId),
+    );
+  }
+
+  /**
    * Return a builder's report to its existing reader: once per assignment
    * when its head, evidence revision or validation state changed or the
    * captain answered the reviewer's card, its own permissions aside, and
@@ -1542,7 +1566,12 @@ export class Reviews {
     excerpt: string,
     heard: number | undefined,
   ): Promise<ReviewReturn> {
-    if (!this.openReviewOf(reported.id) || !reported.delivery?.reviewedAt) return "none";
+    const opened = this.openReviewOf(reported.id);
+    if (
+      !opened ||
+      (!reported.delivery?.reviewedAt && !this.gapAnswerBeforeVerdict(opened, reported))
+    )
+      return "none";
     if (reported.status === "active" && reported.backlogSince != null) return "backlog";
     const facts = await this.reviewFacts(reported);
     this.lostReturns.delete(reported.id);
@@ -1553,7 +1582,11 @@ export class Reviews {
     // held batch's Mac journey saw that fifth reviewer steer).
     const builder = this.options.tasks.get(reported.id);
     const review = builder ? this.openReviewOf(builder.id) : undefined;
-    if (!builder || !review || !builder.delivery?.reviewedAt) return "none";
+    if (!builder || !review) return "none";
+    const early = builder.delivery?.reviewedAt
+      ? undefined
+      : this.gapAnswerBeforeVerdict(review, builder);
+    if (!builder.delivery?.reviewedAt && !early) return "none";
     if (builder.status === "active" && builder.backlogSince != null) return "backlog";
     const approval = currentCarefulApproval(builder);
     if (
@@ -1599,7 +1632,11 @@ export class Reviews {
     )
       return "none";
     let once = `review-return:${review.id}:${facts.headSha}:${revision}:${state}${answered ? `:${answered.id}` : ""}`;
-    if (!answered && unchanged) {
+    if (early) {
+      // One report answers the click; the rest wait for the verdict.
+      once = `review-return:${review.id}:gap-answer:${early.id}`;
+      if (this.options.inbox.woken(review.id, once)) return "none";
+    } else if (!answered && unchanged) {
       const due = this.answerReturn(builder, true, heard);
       if (due !== "due") return due ?? "none";
       once = this.answerOnce(review, builder) ?? once;

@@ -158,6 +158,28 @@ export class CardBrowserActions {
     if (!answer.ok) throw new Error(`Card refused: ${answer.text}`);
   }
 
+  /** Whether the task's open browser is its crewmate's, with no request waiting and the captain not holding it. */
+  withCrewmate(taskId: string): boolean {
+    const fact = this.options.browsers?.fact(taskId);
+    return fact?.state === "open" && fact.control === undefined;
+  }
+
+  /**
+   * Takes back the request a card paused the browser for when that card was
+   * then refused (`BrowserControl.withdraw`): the captain never sees it, so
+   * its crewmate's commands must not wait on it. A browser the captain took
+   * in between stays theirs, and the withdrawal refuses.
+   */
+  async giveBack(taskId: string): Promise<void> {
+    try {
+      const answer = await this.options.browsers?.forTask(taskId).close({ withdraw: true });
+      if (answer?.refused && !answer.held)
+        console.warn(`Could not give back task ${taskId}'s paused browser: ${answer.text}`);
+    } catch (error) {
+      console.warn(`Could not give back task ${taskId}'s paused browser:`, error);
+    }
+  }
+
   /**
    * A crewmate's browser button as its card's live attachment
    * (docs/task-browser.md, "From a card"): the label it gave, and the
