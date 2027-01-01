@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "id": "windows-job-member-identity",
+      "kind": "fix",
+      "area": "tasks",
+      "title": "Stopping a Windows run leaves unrelated programs alone",
+      "body": "If Windows reuses a process number, Infinitary now checks that the program still belongs to the job before stopping it or sharing read access to the job.",
+      "noPicture": "Nothing on screen changes; Windows verifies the program in the background.",
+      "provenance": { "origin": "change" }
+    }
+  ],
+  "exclusions": []
+}

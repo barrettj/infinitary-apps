@@ -93,6 +93,8 @@ const isolatedUnit = [
   // Holds each read's deadline by mocking node:timers, which must reach diskVolumes.ts, which a
   // shared worker may already hold through another file's import.
   "src/core/placed/diskVolumes.test.ts",
+  // WindowsJobs caches the native functions, so its Win32 stand-in needs its own module instance.
+  "src/core/placed/windowsJobMembership.test.ts",
   // Read as Windows by mocking ../platform, which a shared worker may
   // already hold through another file's import.
   "src/core/claude/claudeCli.windowsHome.test.ts",

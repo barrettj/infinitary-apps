@@ -408,6 +408,7 @@ type Native = {
   createJob: (attributes: null, name: string) => Handle;
   openJob: (access: number, inherit: number, name: string) => Handle;
   assign: (job: Handle, process: Handle) => number;
+  isProcessInJob: (process: Handle, job: Handle, result: number[]) => number;
   queryJob: (job: Handle, kind: number, info: Buffer, size: number, returned: number[]) => number;
   terminateJob: (job: Handle, exitCode: number) => number;
   terminateProcess: (process: Handle, exitCode: number) => number;
@@ -480,6 +481,10 @@ function system(): Native {
       "void * __stdcall OpenJobObjectW(uint32_t access, int32_t inherit, const char16_t *name)",
     ),
     assign: kernel32.func("int32_t __stdcall AssignProcessToJobObject(void *job, void *process)"),
+    // i18n-exempt: a native function signature, never shown to a person.
+    isProcessInJob: kernel32.func(
+      "int32_t __stdcall IsProcessInJob(void *process, void *job, _Out_ int32_t *result)",
+    ),
     queryJob: kernel32.func(
       "int32_t __stdcall QueryInformationJobObject(void *job, int32_t kind, _Out_ void *info, uint32_t size, _Out_ uint32_t *returned)",
     ),
@@ -581,6 +586,20 @@ function withProcess<T>(pid: number, access: number, read: (process: Handle) => 
   } finally {
     closeHandle(process);
   }
+}
+
+/** A listed number can be reused; verify membership on the handle the action uses. */
+function withJobMember<T>(
+  job: Handle,
+  pid: number,
+  access: number,
+  act: (process: Handle) => T,
+): T | undefined {
+  return withProcess(pid, access | PROCESS_QUERY_LIMITED_INFORMATION, (process) => {
+    const member = [0];
+    if (!system().isProcessInJob(process, job, member) || !member[0]) return undefined;
+    return act(process);
+  });
 }
 
 function readPointer(process: Handle, address: bigint): bigint | undefined {
@@ -1202,7 +1221,8 @@ export class WindowsJobs {
     const { duplicate, currentProcess } = system();
     for (const pid of pids) {
       if (given.has(pid)) continue;
-      const handed = withProcess(
+      const handed = withJobMember(
+        job,
         pid,
         PROCESS_DUP_HANDLE,
         (process) =>
@@ -1280,7 +1300,7 @@ export class WindowsJobs {
       if (!members) return false;
       for (const member of members)
         if (member !== pid)
-          withProcess(member, PROCESS_TERMINATE, (process) =>
+          withJobMember(held.handle, member, PROCESS_TERMINATE, (process) =>
             system().terminateProcess(process, CANCELLED_EXIT),
           );
       return true;
