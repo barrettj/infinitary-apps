@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
@@ -22,6 +23,7 @@ import {
   gitRouteHere,
   RUNTIME_HERE,
 } from "../../../tests/helpers/containersHere";
+import { heldFixture } from "../../../tests/helpers/heldFixture";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { ContainerDriver } from "../../../worker-environments/drivers/container/driver.ts";
 import { Questions, RUNTIMES } from "../../../worker-environments/drivers/container/runtimes.ts";
@@ -447,9 +449,11 @@ describe.skipIf(process.platform === "win32")("a question to a runtime at quit",
     inspect:
       '[{"Id":"4c01db0b339c","Config":{"Labels":{}},"State":{"Running":true,"StartedAt":"2026-12-27T08:00:00Z"}}]',
   };
+  let held: ReturnType<typeof heldFixture> | undefined;
   // As podman does for its version: a stand-in starts another program and waits for it before it
   // answers. The first `answered` questions, over every runtime, it answers at once.
   const standIn = (runtime: "docker" | "podman", answered = 0) => {
+    held ??= heldFixture(60_000);
     const bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });
     for (const [question, answer] of Object.entries(ANSWERS))
@@ -457,7 +461,7 @@ describe.skipIf(process.platform === "win32")("a question to a runtime at quit",
     const script = `#!/bin/sh
 echo "${runtime} $1" >>"${join(root, "asked")}"
 [ "$(wc -l <"${join(root, "asked")}")" -le ${answered} ] && exec cat "${bin}/$1.txt"
-sleep 60 &
+${held.command} &
 echo "$$ $!" >>"${join(root, "pids")}"
 wait
 `;
@@ -487,9 +491,49 @@ wait
     for (const runtime of runtimes)
       mkdirSync(join(dataDir, "environments", runtime), { recursive: true });
   };
-  afterEach(() => {
-    for (const pid of running()) process.kill(Number(pid), "SIGKILL");
-  });
+  const releaseStandIns = () => {
+    held?.release();
+    held = undefined;
+  };
+  afterEach(releaseStandIns);
+
+  it("releases only its own held program when a recorded process number was reused", async () => {
+    const first = heldFixture(8_000);
+    held = first;
+    const other = heldFixture(8_000);
+    const start = (fixture: typeof first) => {
+      const child = spawn("/bin/sh", ["-c", `exec ${fixture.command}`]);
+      return { child, exited: once(child, "exit") };
+    };
+    const owned = start(first);
+    const unrelated = start(other);
+    try {
+      await Promise.all([once(owned.child, "spawn"), once(unrelated.child, "spawn")]);
+      writeFileSync(join(root, "pids"), `${unrelated.child.pid}\n`);
+      const signal = vi.spyOn(process, "kill").mockReturnValue(true);
+      try {
+        releaseStandIns();
+        expect(signal).not.toHaveBeenCalled();
+      } finally {
+        signal.mockRestore();
+      }
+      await vi.waitFor(() => expect(owned.child.exitCode).toBe(0), { timeout: 2_000 });
+      expect([unrelated.child.exitCode, unrelated.child.signalCode]).toEqual([null, null]);
+
+      first.release();
+      const late = start(first);
+      try {
+        await vi.waitFor(() => expect(late.child.exitCode).toBe(0), { timeout: 2_000 });
+        expect([unrelated.child.exitCode, unrelated.child.signalCode]).toEqual([null, null]);
+      } finally {
+        await late.exited;
+      }
+    } finally {
+      first.release();
+      other.release();
+      await Promise.all([owned.exited, unrelated.exited]);
+    }
+  }, 15_000);
 
   // Batch check run 52226029920: the app quit and left `podman info`, and the `dpkg-query` it had
   // started, running.

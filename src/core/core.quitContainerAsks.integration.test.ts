@@ -4,6 +4,7 @@ import { AUTOMATIC_COMPUTER } from "@shared/placement";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeHost } from "../../tests/helpers/bootedCore";
 import { fakeSessionFactory } from "../../tests/helpers/fakeSession";
+import { heldFixture } from "../../tests/helpers/heldFixture";
 import { helperHomeFixture, join_, person } from "../../tests/helpers/helperHome";
 import { scratchDir } from "../../tests/helpers/scratchDirs";
 import { startConversations } from "./helper/conversations";
@@ -23,7 +24,8 @@ function silentDocker(dataDir?: string) {
   const bin = scratchDir("quit-container-asks-bin-");
   const pids = join(bin, "pids");
   const docker = join(bin, "docker");
-  writeFileSync(docker, `#!/bin/sh\nsleep 60 &\necho "$$ $!" >>"${pids}"\nwait\n`);
+  const held = heldFixture(60_000);
+  writeFileSync(docker, `#!/bin/sh\n${held.command} &\necho "$$ $!" >>"${pids}"\nwait\n`);
   chmodSync(docker, 0o755);
   configureSettingsPath([bin]);
   if (dataDir) mkdirSync(join(dataDir, "environments", "docker"), { recursive: true });
@@ -35,6 +37,7 @@ function silentDocker(dataDir?: string) {
             .filter((pid) => pid && alive(Number(pid)))
         : [],
     asked: () => readFileSync(pids, "utf8").trim().split("\n").length,
+    release: held.release,
   };
 }
 
@@ -59,7 +62,7 @@ function gate(): { opened: Promise<void>; open: () => void } {
 let docker: ReturnType<typeof silentDocker> | undefined;
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const pid of docker?.running() ?? []) process.kill(Number(pid), "SIGKILL");
+  docker?.release();
   docker = undefined;
   // The Claude SDK sets this as it is imported (tests/helpers/pureProject.ts).
   delete process.env.NoDefaultCurrentDirectoryInExePath;

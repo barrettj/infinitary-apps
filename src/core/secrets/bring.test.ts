@@ -4,6 +4,7 @@ import type { Card } from "@shared/cards";
 import { secretBringRows } from "@shared/secretBring";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { disposableCustody } from "../../../tests/helpers/disposableCustody";
+import { heldFixture } from "../../../tests/helpers/heldFixture";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { hostEnv } from "../hostEnv";
 import {
@@ -407,16 +408,16 @@ describe("bringing secrets from another tool", () => {
     BUDGET,
     async () => {
       const f = await fixture({ lifetimeMs: 1_000 });
-      const left = join(f.project, "left.pid");
-      const av = tool(f.project, "av", `printf 'A=${MARKER}\\0'; sleep 30 & echo $! > '${left}'`);
-      await f.command.bring(bring({ run: [av] }, { secrets: [{ name: "A" }] }));
-      const { pass, rows } = f.offer();
+      const held = heldFixture(30_000);
       try {
+        const av = tool(f.project, "av", `printf 'A=${MARKER}\\0'; ${held.command} &`);
+        await f.command.bring(bring({ run: [av] }, { secrets: [{ name: "A" }] }));
+        const { pass, rows } = f.offer();
         await f.brings.bringInto({ pass, picked: [rows[0]?.id ?? ""] });
         expect(f.heard[0]?.ended).toMatchObject({ bring: "av", state: "failed" });
         expect(await f.owner.metadata()).toEqual([]);
       } finally {
-        process.kill(Number(readFileSync(left, "utf8")), "SIGKILL");
+        held.release();
       }
     },
   );
