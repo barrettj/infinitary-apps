@@ -1022,6 +1022,7 @@ export const ANSWER_MISSING_ENDED_OPENING =
 
 /** The card that asked about a crewmate's gaps in its place (`gapQuestionOn`). */
 function gapAskerCard(facts: { reviewerCard?: true }): string {
+  // i18n-exempt: part of a wake served to the crewmate's model, never shown to a person
   return facts.reviewerCard ? "your reviewer's card" : "the first mate's card";
 }
 

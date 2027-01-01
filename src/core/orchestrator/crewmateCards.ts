@@ -109,6 +109,7 @@ import { seenBefore, sinceSeenNotice, sinceSeenSection } from "./sinceSeen";
 import { stepsMomentUnsaidWake } from "./startWakes";
 import { checkPlanBranches } from "./taskInto";
 import {
+  CLOSED_TASK_REFUSAL,
   gapQuestionOn,
   leftOutNotice,
   refuseDroppedRequest,
@@ -626,8 +627,7 @@ export class CrewmateCards {
     shownId: string | undefined,
   ): ReturnType<typeof gapQuestionOn> {
     const builder = this.options.tasks.get(builderId);
-    if (!builder)
-      throw new Error("Card refused: that task is closed, so no gap of its waits on the captain.");
+    if (!builder) throw new Error(CLOSED_TASK_REFUSAL);
     return gapQuestionOn(
       this.options.tasks,
       builder,

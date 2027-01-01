@@ -333,6 +333,11 @@ export function leftOutNotice(leftOut: readonly ValidationScenario[]): string {
 /** Who shows a task's gap question on a card that is not its builder's own. */
 export type GapAsker = "firstmate" | "reviewer";
 
+/** The refusal of a gap card whose task closed, served to whoever asked on it. */
+// i18n-exempt: served only to the agent whose card is refused
+export const CLOSED_TASK_REFUSAL =
+  "Card refused: that task is closed, so no gap of its waits on the captain.";
+
 /**
  * A card bound to a task's recorded gap requests that is not its builder's
  * own: the first mate's (INF-11899 part G) or its independent reviewer's
@@ -354,8 +359,7 @@ export function gapQuestionOn(
   permissions: ValidationPermission[];
   record: (cardId: string, offer: Card | undefined) => void;
 } {
-  if (TaskService.isClosed(task))
-    throw new Error("Card refused: that task is closed, so no gap of its waits on the captain.");
+  if (TaskService.isClosed(task)) throw new Error(CLOSED_TASK_REFUSAL);
   let head = task.delivery?.validationHead ?? "";
   let permissions: ValidationPermission[];
   try {
@@ -444,8 +448,7 @@ export function firstmateGapQuestion(
       "Card refused: a validation question names the task whose gaps it accepts. Pass task_id with validation_request.",
     );
   const task = tasks.get(card.taskId);
-  if (!task)
-    throw new Error("Card refused: that task is closed, so no gap of its waits on the captain.");
+  if (!task) throw new Error(CLOSED_TASK_REFUSAL);
   const question = gapQuestionOn(
     tasks,
     task,
@@ -509,6 +512,7 @@ function gapRoute(
     ([head, ids]) => `${ids.join(", ")} (version ${head.slice(0, 7)})`,
   );
   // The reviewer's card is bound to its builder already, so it names no task.
+  // i18n-exempt: served only to the first mate's or the reviewer's model
   const card = asker === "firstmate" ? `your card with task_id ${task.id}` : "your card";
   // i18n-exempt: served only to the first mate's or the reviewer's model
   return ` To accept ${handle}'s proof gaps, show ${card} and validation_request naming its recorded gap requests of one version (one as request, the rest in gaps); the captain's click there records the ticked exceptions, as its builder's gap card does.${versions.length ? ` Gap requests a card can ask now: ${versions.join("; ")}.` : onOpenCards.length ? "" : " No gap request can be asked now: its builder records a run leaving the check untested and a gap request first."}${onOpenCards.length ? ` Already asked on a card still up, where the captain answers: ${onOpenCards.join(", ")}.` : ""}`;
