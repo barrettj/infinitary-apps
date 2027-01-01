@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ValidationScenario } from "@shared/liveValidation";
+import { CHECK_ROW_VALUE, checkRowField, type ValidationScenario } from "@shared/liveValidation";
 import { expect, it, vi } from "vitest";
 import {
   askedOn,
@@ -22,6 +22,7 @@ import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { KnowledgeService } from "../knowledge/knowledgeService";
 import { crewmateCardPicturesDir } from "../paths";
 import { seedProject } from "../workspace/seedProject";
+import { CardChoiceUnavailableError } from "./cardActions";
 
 fakeCrewTimersEachTest();
 
@@ -293,6 +294,47 @@ it("counts a check its card's list no longer names as waiting no more", async ()
     state: "approved",
     yes: "d:d-spell1",
   });
+});
+
+it("refuses the list the captain sees while a revision that took one of its checks waits", async () => {
+  const h = await asked();
+  await h.request("ask-meter", undefined, OTHER.id);
+  const answersMessage = await h.replied("Ask about both at once.");
+  await h.show({
+    reply: "Both are listed now.",
+    answersMessage,
+    validationDecision: { request: "ask-1", action: APPROVE.id, checks: ["ask-meter"] },
+  });
+  await endTurn(h.crewmate, h.taskId, "Both checks wait on you.");
+  const turns = h.crewmate.promptCalls.length;
+  void h.supervisor.steer.steerCrewmate(h.taskId, "Ask about the sign-in check alone.");
+  await vi.waitFor(() => expect(h.crewmate.promptCalls.length).toBeGreaterThan(turns));
+  await h.show({
+    title: "Approve the sign-in check alone?",
+    validationDecision: { request: "ask-1", action: APPROVE.id },
+  });
+  // The captain still sees both rows, and allows only the sign-in check.
+  const shown = h.supervisor.cards.shown(h.card.id);
+  expect(() =>
+    h.supervisor.cardActions.act(
+      h.card.id,
+      APPROVE.id,
+      "chrome",
+      { answers: [{ name: checkRowField("ask-1"), values: [CHECK_ROW_VALUE], changed: true }] },
+      { id: crypto.randomUUID(), offerId: shown?.offerId, lifecycleId: shown?.lifecycleId },
+    ),
+  ).toThrow(CardChoiceUnavailableError);
+  const waiting = { state: "requested", yes: undefined };
+  expect(h.states()).toEqual([
+    { id: "ask-1", ...waiting },
+    { id: "ask-meter", ...waiting },
+  ]);
+  await endTurn(h.crewmate, h.taskId, "The meter check left the list.");
+  h.click();
+  expect(h.states()).toEqual([
+    { id: "ask-1", state: "approved", yes: h.card.id },
+    { id: "ask-meter", ...waiting },
+  ]);
 });
 
 it("goes by when the captain said a direction, not when it was saved, also behind an override", async () => {

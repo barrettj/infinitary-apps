@@ -3,8 +3,10 @@ import { createHash } from "node:crypto";
 import type { LiveValidation, ValidationScenario } from "@shared/liveValidation";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import {
+  type FakeCrewmate,
   fakeCrewmate,
   fakeCrewTimersEachTest,
+  fakeQueuedSteerCrewmate,
   intentOf,
   reportTurn,
   reviewTurn,
@@ -85,9 +87,11 @@ type Event =
 type Verdict = Extract<Event, "newFinding" | "sameFinding">;
 
 /** A Careful builder whose open review returned F1 at its committed head. */
-async function reviewedBuilder(options: { card?: boolean; ask?: boolean } = {}) {
+async function reviewedBuilder(
+  options: { card?: boolean; ask?: boolean; builder?: FakeCrewmate } = {},
+) {
   const repo = gitRepo();
-  const builder = fakeCrewmate();
+  const builder = options.builder ?? fakeCrewmate();
   const reviewer = fakeCrewmate();
   // A background job of the builder's, as the job registry reports it.
   const job = { running: false };
@@ -524,6 +528,32 @@ describe("a builder's no-commit answer to its review's findings (INF-9867)", () 
       await env.reverdict([F1]);
       expect(env.fixes()).toHaveLength(fixes + 1);
       expect(env.fixes().at(-1)).toContain("F1 warning");
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // INA-30's review: the captain's choice on the reviewer's card queues
+  // behind the builder's running turn, so the report that turn ends with
+  // answers the findings alone, and the next turn's report answers the choice.
+  it("returns the answer of the builder's turn that took the captain's choice, after the report of the turn it queued behind", async () => {
+    const env = await reviewedBuilder({ card: true, builder: fakeQueuedSteerCrewmate() });
+    try {
+      const card = env.cardStore.listOpen().find((entry) => entry.taskId === env.reviewId);
+      env.supervisor.cardActions.act(card?.id ?? "", "builder");
+      await tick();
+      const turns = env.builder.promptCalls.length;
+      await env.builderReports("call", "F1 is still open; nothing new committed yet.");
+      await vi.waitFor(() => expect(env.builder.promptCalls.length).toBeGreaterThan(turns));
+      expect(env.builder.promptCalls.at(-1)).toContain("The captain chose");
+      expect(env.rereads()).toHaveLength(1);
+      expect(env.rereads()[0]).toContain("F1 is still open");
+      await reportTurn(env.reviewer, env.reviewId, "Read the answer to F1; no verdict yet.");
+      const answer = "The captain chose this change, so F1 stays here; nothing new committed yet.";
+      await env.specs[0]?.onReport?.(answer);
+      await reportTurn(env.builder, env.taskId, answer);
+      await vi.waitFor(() => expect(env.rereads()).toHaveLength(2));
+      expect(env.rereads()[1]).toContain(answer);
     } finally {
       env.repo.dispose();
     }
