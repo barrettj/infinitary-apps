@@ -37,7 +37,11 @@ With `run`, the id a scheduled wake or a listed run names, that read answers the
 It finds the run however many runs came after it (`inf:automation:run`),
 while its record is kept ("History and retention");
 a run deleted with its rule or trimmed from its history answers that the rule keeps no such run.
-An event rule's run also says how many of its delivered events joined it while it waited (`folded`), which `events` counts too.
+An event rule's run also says how many of its delivered events joined it while it waited (`folded`),
+which `events` counts too;
+a run whose events were saved before they were marked leaves it out,
+as unknown,
+never zero.
 Settings' own read keeps every run's prompt, which its Details shows.
 Its context cuts each rule's prompt to 80 characters; the read `automation.rule` answers one rule whole by its id, its full prompt included ("A rule's pointer on a wake").
 Pausing, resuming, pausing all and deleting are its own judgment at any turn, as making a schedule is (captain decision Q4); it edits a rule, or turns one on, when the captain asks.
@@ -437,8 +441,8 @@ A look that fails because Google asked the app to wait, until midnight Pacific t
   A run keeps the events it carried by their ids (`schedule_runs.events`), and an event a run of the rule already carried is never sent again, even when a look overlaps.
 - While the rule's delivery waits unsent, new events fold into it as scheduled occurrences do: the message is rewritten with every event and says more arrived while it waited.
   The run keeps its id and times,
-  each event that joined it is marked so (`folded` on its item),
-  and its record counts those delivered (`folded`);
+  each event is marked whether it joined it (`folded` on its item, false on those the run fired with),
+  and its record counts those delivered that joined (`folded`), or leaves the count out when an event was saved unmarked;
   `missed` stays 0 and `catchUp` false,
   as an event rule misses no times.
 - A cursor the integration lost (a mail history that expired, a file cut short) answers `resynced`: the rule listens again from now, sends nothing for the gap, and the feed says so.

@@ -234,7 +234,7 @@ export const APP_READS = {
   "automation.history": {
     // i18n-exempt: served to the first mate, a model, never shown
     about:
-      "One automation rule's recent runs, newest first, each with its planned and fired times, whether it caught up, how many occurrences it folded in (missed), where its delivery stands, what it found and what it led to. The prompts are left out; run, the id a scheduled wake or a listed run names, answers that one run whole while its record is kept, however old, its prompt as sent included, and for an event rule how many of its events joined it while it waited (folded).",
+      "One automation rule's recent runs, newest first, each with its planned and fired times, whether it caught up, how many occurrences it folded in (missed), where its delivery stands, what it found and what it led to. The prompts are left out; run, the id a scheduled wake or a listed run names, answers that one run whole while its record is kept, however old, its prompt as sent included, and for an event rule how many of its events joined it while it waited (folded, absent when not known).",
     args: historyArgs,
     run: async (dispatch, args) => {
       const { id, run } = historyArgs.parse(args);

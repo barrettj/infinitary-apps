@@ -820,7 +820,7 @@ export class Scheduler {
       catchUp: false,
       missed: 0,
       prompt,
-      events: items,
+      events: items.map((item) => ({ ...item, folded: false })),
     };
     this.options.store.recordFire(fire, next, now, (run) =>
       this.deliver(
@@ -850,10 +850,7 @@ export class Scheduler {
     const inbox = this.options.inbox;
     if (!inbox || run.inboxId === null) return false;
     const inboxId = run.inboxId;
-    const events = [
-      ...(run.events ?? []),
-      ...fresh.map((item) => ({ ...item, folded: true as const })),
-    ];
+    const events = [...(run.events ?? []), ...fresh.map((item) => ({ ...item, folded: true }))];
     const delivered = events.filter((item) => !item.screened);
     const prompt = fillScheduleDetails(record.prompt, {
       plannedAt: run.plannedAt,

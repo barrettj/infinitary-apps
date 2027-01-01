@@ -358,7 +358,8 @@ export const automationRunRecordSchema = automationRunSchema.extend({
   /**
    * How many of an event rule's delivered events joined its delivery while
    * it waited unsent, after it fired; `events` counts them too. Absent on a
-   * scheduled run, whose folded occurrences `missed` counts.
+   * scheduled run, whose folded occurrences `missed` counts, and when it is
+   * not known: on a run whose events were saved before they were marked.
    */
   folded: z.number().int().optional(),
 });
@@ -486,8 +487,12 @@ export type AutomationEventItem = {
    * run so it is never looked at again, and the history can show it.
    */
   screened?: true;
-  /** It joined the run's delivery while that waited unsent, after the run fired. */
-  folded?: true;
+  /**
+   * True when it joined the run's delivery while that waited unsent, after
+   * the run fired; false when the run fired with it. Absent on an event
+   * saved before events were marked, so its run's folded count is unknown.
+   */
+  folded?: boolean;
 };
 
 /**

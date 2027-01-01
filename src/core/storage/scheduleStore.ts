@@ -1026,8 +1026,13 @@ export function eventCounts(events: readonly { screened?: true }[] | undefined) 
   return { events: events.length - screened, ...(screened ? { screened } : {}) };
 }
 
-/** How many of a run's delivered events joined its delivery while it waited unsent. */
-export function foldedEvents(events: readonly { screened?: true; folded?: true }[] | undefined) {
-  if (!events) return {};
-  return { folded: events.filter((event) => event.folded && !event.screened).length };
+/**
+ * How many of a run's delivered events joined its delivery while it waited
+ * unsent; none when one was saved before events were marked, since the
+ * count is then unknown, never zero.
+ */
+export function foldedEvents(events: readonly { screened?: true; folded?: boolean }[] | undefined) {
+  const delivered = events?.filter((event) => !event.screened);
+  if (!delivered || delivered.some((event) => typeof event.folded !== "boolean")) return {};
+  return { folded: delivered.filter((event) => event.folded).length };
 }

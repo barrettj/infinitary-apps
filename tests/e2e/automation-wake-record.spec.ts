@@ -183,7 +183,6 @@ test("a scheduled wake names its run and exact times, and the run's record answe
           ).n,
       );
     const rules = [onTime, folded, freshEvents, foldedEvents];
-    // Each rule delivered one run.
     expect(rules.map((rule) => delivered(rule.id).length)).toEqual([1, 1, 1, 1]);
 
     const served = seen.turns.join("\n");
@@ -252,11 +251,9 @@ test("a scheduled wake names its run and exact times, and the run's record answe
       delivery: "waiting",
     });
 
-    // Each event run was read though fifty screened runs came after it.
     expect(newer(freshEvents.id, freshWake.run)).toBe(50);
     expect(newer(foldedEvents.id, foldedEventsWake.run)).toBe(50);
 
-    // Each wake's run is the run its rule delivered.
     const wakes = [onTimeWake, foldedWake, freshWake, foldedEventsWake];
     expect(wakes.map((wake) => wake.run)).toEqual(rules.map((rule) => delivered(rule.id)[0]?.id));
 

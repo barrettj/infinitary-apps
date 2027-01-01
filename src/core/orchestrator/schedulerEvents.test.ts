@@ -71,7 +71,20 @@ function setup(screen?: SchedulerOptions["screen"], more: Partial<SchedulerOptio
       true,
       "Triage new items",
     );
-  return { root, items, integrations, store, inbox, scheduler, feed, arrive, tick, served, rule };
+  return {
+    root,
+    items,
+    integrations,
+    db,
+    store,
+    inbox,
+    scheduler,
+    feed,
+    arrive,
+    tick,
+    served,
+    rule,
+  };
 }
 
 describe("Automation on an integration's event", () => {
@@ -134,8 +147,32 @@ describe("Automation on an integration's event", () => {
       catchUp: false,
       missed: 0,
     });
-    expect(folded?.events?.map((item) => item.folded)).toEqual([undefined, true, true]);
+    expect(folded?.events?.map((item) => item.folded)).toEqual([false, true, true]);
     expect(foldedEvents(folded?.events)).toEqual({ folded: 2 });
+  });
+
+  it("leaves the folded count unknown for a run whose events were saved unmarked, even after more fold in", async () => {
+    const { db, scheduler, arrive, tick, rule } = setup();
+    const record = rule();
+    await tick();
+    arrive(["a", "First"], ["b", "Second"]);
+    await tick();
+    const [fired] = scheduler.history(record.id);
+    if (!fired) throw new Error("the run was not recorded");
+    // As a build from before events were marked saved it, with "b" folded in then.
+    db.prepare("UPDATE schedule_runs SET events = ? WHERE id = ?").run(
+      JSON.stringify([
+        { id: "a", summary: "First" },
+        { id: "b", summary: "Second" },
+      ]),
+      fired.id,
+    );
+    expect(foldedEvents(scheduler.run(record.id, fired.id)?.events)).toEqual({});
+    arrive(["c", "Third"]);
+    await tick();
+    const upgraded = scheduler.run(record.id, fired.id);
+    expect(upgraded?.events?.map((item) => item.folded)).toEqual([undefined, undefined, true]);
+    expect(foldedEvents(upgraded?.events)).toEqual({});
   });
 
   it("answers a run still waiting by its id however many screened runs came after it", async () => {
@@ -343,10 +380,10 @@ describe("Automation on an integration's event", () => {
     );
     expect(served()[0]).not.toContain("Lunch");
     expect(scheduler.history(record.id)[0]?.events).toEqual([
-      { id: "m1", summary: "From Acme Supplies: Invoice 1042 due December 1" },
-      { id: "m2", summary: "From Bo: Lunch on Friday?", screened: true },
-      { id: "m3", summary: "From Cy: Re: the quote you asked for" },
-      { id: "m4", summary: "From Di: Newsletter - November deals" },
+      { id: "m1", summary: "From Acme Supplies: Invoice 1042 due December 1", folded: false },
+      { id: "m2", summary: "From Bo: Lunch on Friday?", screened: true, folded: false },
+      { id: "m3", summary: "From Cy: Re: the quote you asked for", folded: false },
+      { id: "m4", summary: "From Di: Newsletter - November deals", folded: false },
     ]);
 
     // A look with nothing for the first mate sends nothing, and its run
