@@ -973,8 +973,9 @@ export class PlacedBrowsers implements PlacedBrowserSink {
 
   /**
    * A refused card's request there goes back, decided there against the
-   * browser `handle` names. A computer without the change keeps it, and its
-   * crewmate's next browser command says how to take it back.
+   * browser `handle` names. A computer without the change keeps it, and the
+   * refused card's answer tells its crewmate how to take it back
+   * (`CardBrowserActions.giveBack`).
    */
   withdrawRequest(taskId: string, handle: TaskBrowserHandle): Promise<TaskBrowserCommandResult> {
     const deviceId = this.options.deviceOf(taskId);

@@ -173,13 +173,28 @@ export class CardBrowserActions {
    * decides as it changes control: only the browser `paused` names goes back,
    * so a browser opened since keeps what it waits on, and one the captain
    * took in between stays theirs. Its refusal in those cases is the answer.
+   *
+   * Returns the words that tell the crewmate how to take the request back
+   * itself when that same browser still waits on it, such as on a computer
+   * not yet updated or out of reach: nobody will see its request, and the
+   * idle ladder reads the wait as the captain's move.
    */
-  async giveBack(taskId: string, paused: TaskBrowserHandle): Promise<void> {
+  async giveBack(taskId: string, paused: TaskBrowserHandle): Promise<string | undefined> {
     try {
-      await this.options.browsers?.withdrawRequest?.(taskId, paused);
+      const answer = await this.options.browsers?.withdrawRequest?.(taskId, paused);
+      if (answer?.ok) return undefined;
     } catch (error) {
       console.warn(`Could not give back task ${taskId}'s paused browser:`, error);
     }
+    const fact = this.options.browsers?.fact(taskId);
+    if (
+      fact?.state !== "open" ||
+      fact.control !== "waiting" ||
+      attachmentStanding(paused, fact) !== "same"
+    )
+      return undefined;
+    // i18n-exempt: a card refusal served to the crewmate, not shown to a person
+    return `Your browser still waits on the captain for this card's request, which nobody will see: ${browserCommand("withdraw")} takes it back and keeps the browser as it is.`;
   }
 
   /**
