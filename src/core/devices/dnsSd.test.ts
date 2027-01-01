@@ -108,7 +108,7 @@ describe("a run of dns-sd that ignores its stop", () => {
     try {
       await expect.poll(() => runs(program)).toHaveLength(1);
       const [pid = 0] = runs(program);
-      await expect.poll(held.ready).toBe(true);
+      await held.ready;
       run.stop();
       await expect.poll(() => alive(pid), { timeout: 4_000 }).toBe(false);
     } finally {

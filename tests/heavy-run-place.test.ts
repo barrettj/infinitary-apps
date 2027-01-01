@@ -1287,6 +1287,7 @@ describe("a self-placed run's place in this computer's load line", () => {
       expect(pids.filter(running)).toEqual([]);
     } finally {
       held.release();
+      if (run.child.exitCode === null && run.child.signalCode === null) run.child.kill("SIGKILL");
       await run.exited;
     }
   });

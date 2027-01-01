@@ -1,7 +1,8 @@
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { shellWord } from "../../src/core/devices/shellWord";
 import { writeNodeStandIn } from "./nodeStandIn";
+import { reachMark } from "./reachMark";
 import { scratchDir } from "./scratchDirs";
 
 const waitForRelease = (hold: string, limitMs: number) => `
@@ -52,10 +53,11 @@ export function fixtureRelease(limitMs: number) {
 export function heldFixture(limitMs: number, { ignoreTerm = false } = {}) {
   const fixture = fixtureRelease(limitMs);
   const waiter = join(fixture.dir, "wait.cjs");
-  const ready = join(fixture.dir, "ready");
-  const trap = ignoreTerm
-    ? `process.on("SIGTERM", () => {}); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`
+  const mark = ignoreTerm ? join(fixture.dir, "ready") : undefined;
+  const ready = mark ? reachMark(mark) : Promise.resolve();
+  const trap = mark
+    ? `process.on("SIGTERM", () => {}); require("node:fs").appendFileSync(${JSON.stringify(mark)}, "ready");`
     : "";
   writeNodeStandIn(waiter, `${trap}${fixture.wait}`);
-  return { command: shellWord(waiter), ready: () => existsSync(ready), release: fixture.release };
+  return { command: shellWord(waiter), ready, release: fixture.release };
 }

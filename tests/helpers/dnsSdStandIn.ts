@@ -16,7 +16,9 @@ import { scratchDir } from "./scratchDirs";
  * prints anything; `-R` (this Mac announcing itself to a phone) prints nothing and waits.
  * With `untilStopped`, every run waits until stopped whatever `-t` it was
  * given, so a test tells a run the app stopped from one whose time ran out.
- * With `ignoresStop`, every run also ignores SIGTERM, so only SIGKILL ends it.
+ * `waitCommand` replaces the default sleep. `ignoresStop` sets the shell's TERM
+ * trap, also inherited by sleep. A Node wait command must install its own TERM
+ * handler and let the test know when it is ready.
  */
 export function standInDnsSd(
   macs: readonly { name: string; at: string }[],
@@ -54,8 +56,6 @@ export function standInDnsSd(
     path,
     [
       "#!/bin/sh",
-      // An ignored signal stays ignored through the exec below; set before the
-      // run names itself, so a test that saw its id knows it ignores a stop.
       ...(options.ignoresStop ? ["trap '' TERM"] : []),
       // Each run says who it is beside the script, so a test can tell it ended,
       // before it prints anything: the app may stop a run once it has heard it.
