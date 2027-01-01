@@ -10,10 +10,13 @@ export function fixOnce(reviewId: string, head: string, revision: number, at: nu
   return `review-fix:${reviewId}:${head}:${revision}:${at}`;
 }
 
-/** The findings a review hands the builder as fixes: auto-fix, above info. */
+/**
+ * The findings a review hands the builder as fixes: auto-fix, above info,
+ * and waiting on no other task's work, which holds the change instead.
+ */
 export function fixFindings(findings: readonly ReviewFinding[] | undefined): ReviewFinding[] {
   return (findings ?? []).filter(
-    (finding) => finding.action === "auto-fix" && finding.severity !== "info",
+    (finding) => finding.action === "auto-fix" && finding.severity !== "info" && !finding.waitsOn,
   );
 }
 

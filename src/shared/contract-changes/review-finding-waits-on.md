@@ -1,0 +1,2 @@
+A review finding in `inf:work:report`'s typed validation record carries `waitsOn`, the key of the open task whose work an auto-fix finding waits on, which the home resolves, links the change under review to and keeps from the builder's fixes.
+A home without this change drops the field and would send the finding to the builder as a fix, so a computer that runs work refuses such a report in words before sending anything.

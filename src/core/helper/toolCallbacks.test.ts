@@ -12,6 +12,7 @@ import {
 } from "../../../tests/helpers/cardLibraryFixture";
 import { storyFixture } from "../../../tests/helpers/savedStory";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
+import { appTool } from "../axi/appToolWords";
 import { packStoryMap } from "../forge/storyMap";
 import { HANDOVER_OUT_DIR_NAME } from "../tasks/handoverFiles";
 import { PlacedTasks } from "./placedTasks";
@@ -73,6 +74,58 @@ describe("toolCallbacks", () => {
     });
     expect(offset).toBe(statement.length);
     expect(createHash("sha256").update(Buffer.concat(received)).digest("hex")).toBe(sha256);
+  });
+
+  // review-finding-waits-on.md: an older home drops a finding's waitsOn and
+  // would send that finding to the builder as a fix, so the review goes only
+  // to a home that keeps it, and the reviewer hears how to report it instead.
+  it("sends a review finding's waitsOn only to a home that keeps it", async () => {
+    const tasks = new PlacedTasks(scratchDir("infinitary-tool-callbacks-"));
+    const folders = tasks.ensure(TASK);
+    const asked: string[] = [];
+    const asks: TaskAsks = {
+      task: TASK,
+      call: async (channel) => {
+        asked.push(channel);
+        return { text: "Report kept." };
+      },
+      withDeadline: (_channel, run, toolSignal) => run(toolSignal ?? new AbortController().signal),
+      log: () => {},
+    };
+    const declared = {
+      validation: {
+        kind: "review",
+        head: "a".repeat(40),
+        evidenceRevision: 0,
+        code: "findings",
+        findings: [
+          {
+            id: "F1",
+            severity: "error",
+            file: "tests/run.sh",
+            line: 1,
+            text: "The required suite fails at this head in the speech test the other task is fixing.",
+            action: "auto-fix",
+            waitsOn: "APP-90",
+          },
+        ],
+      },
+    } as unknown as Parameters<NonNullable<ReturnType<typeof toolCallbacks>["onReport"]>>[2];
+
+    const older = toolCallbacks(asks, folders, { tasks, homeChanges: () => ["crew-stop"] });
+    expect(await older.onReport?.("The suite still fails.", "Suite fails", declared)).toBe(
+      `Refused: the computer where your first mate lives runs an older Infinitary that cannot keep a review finding's waitsOn. Nothing was reported; ${appTool("report")} again without waitsOn, and name the task that finding waits on in its text.`,
+    );
+    expect(asked).toEqual([]);
+
+    const newer = toolCallbacks(asks, folders, {
+      tasks,
+      homeChanges: () => ["review-finding-waits-on"],
+    });
+    expect(await newer.onReport?.("The suite still fails.", "Suite fails", declared)).toBe(
+      "Report kept.",
+    );
+    expect(asked).toEqual(["inf:work:report"]);
   });
 
   // story-sections.md (INF-8259): an older home's strict story schema

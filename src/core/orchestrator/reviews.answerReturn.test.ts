@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { LiveValidation, ValidationScenario } from "@shared/liveValidation";
+import type { ReviewFinding } from "@shared/rigor";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import {
   fakeCrewmate,
@@ -18,7 +19,9 @@ import { seedDelivery } from "../../../tests/helpers/taskDelivery";
 import { CLOSE_CARD_TOOL, EMIT_CARD_TOOL } from "../pi/cardTool";
 import { bindTool } from "../session/tools";
 import { decideValidation, recordValidation } from "../tasks/liveValidation";
+import { seedTask } from "../tasks/seedTask";
 import type { CrewmateSpec } from "./crewSession";
+import { fixFindings } from "./repeatedFixes";
 import { REVIEW_HANDOFF_NEXT, REVIEW_NEW_HEAD_NEXT } from "./reportWakes";
 import { Reviews } from "./reviews";
 
@@ -172,15 +175,15 @@ async function reviewedBuilder(options: { card?: boolean; ask?: boolean } = {}) 
     await tick();
   };
   /** The reviewer's findings verdict on a returned answer, starting the builder's fix turn when one goes. */
-  const reverdict = async (findings: (typeof F1 | typeof ASK)[]) => {
+  const reverdict = async (findings: ReviewFinding[]) => {
     await reviewTurn({ tasks, specs }, reviewer, 1, reviewId, "The answer leaves a finding.", {
       code: "findings",
       findings,
     });
-    if (findings.some((finding) => finding.action === "auto-fix")) inTurn = true;
+    if (fixFindings(findings).length > 0) inTurn = true;
   };
   /** The reviewer's typed review of the same findings, as its report tool takes it. */
-  const recordReview = (findings: (typeof F1 | typeof ASK)[]) =>
+  const recordReview = (findings: ReviewFinding[]) =>
     (specs[1] as CrewmateSpec).onReport?.("The answer leaves a finding.", undefined, {
       validation: typedReview(tasks, reviewId, { code: "findings", findings }),
     });
@@ -194,6 +197,7 @@ async function reviewedBuilder(options: { card?: boolean; ask?: boolean } = {}) 
     builder,
     rereads: () => handoffs(reviewer, REVIEW_HANDOFF_NEXT.reread),
     fixes: () => handoffs(builder, "Auto-fix findings"),
+    asks: () => handoffs(reviewer, "Findings for the captain"),
     builderReports,
     reverdict,
     recordReview,
@@ -1217,6 +1221,70 @@ describe("a builder's report while its work still runs returns nothing to its re
         expect(env.rereads(), state).toHaveLength(3);
       }
       expect(tasks.get(taskId)?.delivery?.liveValidation?.permissions[0]?.state).toBe("succeeded");
+    } finally {
+      env.repo.dispose();
+    }
+  });
+});
+
+// GTN-87, in another project: the full test suite, a check that project
+// requires before a push, failed at the reviewed version in a test another
+// open task owned and was fixing. The builder could not fix it there, the
+// same auto-fix was refused as already sent, so the reviewer's one way on
+// was a question for the captain that no answer could clear, and while it
+// stood the builder's next result returned to no reviewer. A finding that
+// waits on that task holds the change on it instead.
+describe("a finding whose cause another open task owns", () => {
+  it("holds the change on that task, asks nobody, and returns the builder's next results", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks, taskId } = env;
+      const owner = seedTask(tasks, {
+        id: "owner",
+        title: "Repair the failing speech test",
+        status: "running",
+      });
+      const landed = seedTask(tasks, {
+        id: "landed",
+        title: "An earlier repair",
+        status: "running",
+      });
+      tasks.close(landed.id, { status: "done", reason: "merged", actor: "host" });
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      expect(env.rereads()).toHaveLength(1);
+
+      // A question, a closed task and the change itself carry no wait, and record nothing.
+      const verdicts = () => tasks.get(taskId)?.delivery?.liveValidation?.reviews.length;
+      const before = verdicts();
+      const wrong: [ReviewFinding, string][] = [
+        [{ ...ASK, waitsOn: owner.key }, "only an auto-fix finding at error or warning"],
+        [{ ...F1, waitsOn: landed.key }, "so nothing waits on it any more"],
+        [{ ...F1, waitsOn: tasks.get(taskId)?.key }, "the change you read or this review"],
+      ];
+      for (const [finding, refusal] of wrong)
+        await expect(env.recordReview([finding])).rejects.toThrow(refusal);
+      expect(verdicts()).toBe(before);
+      expect(tasks.graph.waitingOn(taskId)).toEqual([]);
+
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
+      expect(verdicts()).toBe((before ?? 0) + 1);
+      expect(tasks.get(taskId)?.delivery?.reviewVerdict).toBe("findings");
+      expect(tasks.graph.waitingOn(taskId).map((task) => task.id)).toEqual([owner.id]);
+      expect(env.fixes()).toHaveLength(1);
+      expect(env.asks()).toEqual([]);
+
+      // A new result at the same version, then a revised version, each go back to review.
+      await env.builderReports("call", "The suite passed at this version once the repair landed.");
+      expect(env.rereads()).toHaveLength(2);
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
+      await commit(env, "Bring the branch up to date with the repair");
+      await env.builderReports("call", "The suite passed at the updated version.");
+      expect(env.rereads()).toHaveLength(3);
+      expect(env.rereads().at(-1)).toContain("The suite passed at the updated version.");
+      expect(env.asks()).toEqual([]);
     } finally {
       env.repo.dispose();
     }

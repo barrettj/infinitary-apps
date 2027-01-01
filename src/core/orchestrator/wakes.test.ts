@@ -598,7 +598,7 @@ describe("renderWake", () => {
         },
       }),
     ).toContain(
-      "Never settle that way a finding the builder's answer at the same version disputes, or says it cannot make: it stays on the card for the captain.",
+      "Never settle that way a finding the builder's answer at the same version disputes, or says it cannot make: it stays on the card for the captain, unless an open task other than this change owns its cause, which no answer of the captain's clears: record that one in a new review record at this head with the task's key in waitsOn, and keep it off the card.",
     );
     expect(report({ key: "FI3-9", verdict: "blocked" })).toContain(
       "Its open review FI3-9 last returned blocked at an unrecorded head.",
