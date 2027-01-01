@@ -176,7 +176,12 @@ function writeServer(
   );
 }
 
-/** The program a fixture wrote of itself, or none before it wrote. */
+/**
+ * The program a fixture's file names, by its number and creation time, or
+ * none before it is written. Only a file kept for the cleanup is written by
+ * its program of itself (`idFileFor`); the launcher's is its interpreter's
+ * reading.
+ */
 function programIn(file: string): Program | undefined {
   const [pid = "", created = ""] = existsSync(file)
     ? readFileSync(file, "utf8").trim().split(" ")
@@ -186,8 +191,8 @@ function programIn(file: string): Program | undefined {
 }
 
 /**
- * The program a fixture wrote of itself, once it has, running now as
- * `image` under the birth it wrote: its own, never whatever program Windows
+ * The program a fixture's file names, once written, running now as `image`
+ * under the birth the file records, rather than whatever program Windows
  * holds under its number.
  */
 async function fixture(file: string, image: string): Promise<Program> {
@@ -197,8 +202,8 @@ async function fixture(file: string, image: string): Promise<Program> {
   const name = readWindowsImages()
     ?.find((each) => each.pid === program.pid)
     ?.name.toLowerCase();
-  // Running under its birth after its name was read: the name was its own.
-  expect(running(program), `program ${program.pid} runs as it wrote`).toBe(true);
+  // Running under that birth after its name was read: the name was that program's.
+  expect(running(program), `program ${program.pid} runs as its file says`).toBe(true);
   expect(name).toBe(image);
   return program;
 }
