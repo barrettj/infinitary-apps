@@ -578,6 +578,16 @@ export class TaskBrowsers {
       : this.control.requestHelp(taskId, request);
   }
 
+  /**
+   * A card that paused the browser `handle` names was refused, so the captain
+   * never sees its request (`CardBrowserActions.giveBack`): it goes back only
+   * while that browser still waits on it (`browserControl.ts`).
+   */
+  withdrawRequest(taskId: string, handle: TaskBrowserHandle): Promise<TaskBrowserCommandResult> {
+    const answer = this.control.withdraw(taskId, handle);
+    return Promise.resolve(answer.refused ? { ok: false, text: answer.text } : { ok: true });
+  }
+
   /** The captain's Take control (`browserControl.ts`). */
   takeControl(taskId: string, handle?: TaskBrowserHandle): Promise<TaskBrowserCommandResult> {
     return this.control.takeControl(taskId, handle);

@@ -649,6 +649,10 @@ export class ComputerBrowsers {
           request as BrowserOrderRequest<"inf:task-browser:request">;
         return browsers.requestHelp(task, asked);
       }
+      case "inf:task-browser:withdraw": {
+        const [{ task, handle }] = request as BrowserOrderRequest<"inf:task-browser:withdraw">;
+        return browsers.withdrawRequest(task, handle);
+      }
       // The retired copies: this computer keeps its own sign-ins.
       case "inf:task-browser:grant":
         return {

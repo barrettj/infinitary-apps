@@ -264721,6 +264721,84 @@
           ]
         }
       },
+      "inf:task-browser:withdraw": {
+        "effect": "change",
+        "request": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                "handle": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "generation": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "session",
+                    "generation"
+                  ]
+                }
+              },
+              "required": [
+                "task",
+                "handle"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "response": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "warning": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ok",
+                "text"
+              ]
+            }
+          ]
+        }
+      },
       "inf:task-browser:grant": {
         "effect": "change",
         "request": {

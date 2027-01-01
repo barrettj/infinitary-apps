@@ -98,6 +98,8 @@ const OVER_HTTP = contractChange("browser-open-over-http");
 const PAGE_DIALOGS = contractChange("browser-page-dialogs");
 /** A small view's paced pictures, made there. */
 const PACED_PICTURES = contractChange("paced-browser-pictures");
+/** A refused card's request taken back there (`browser-request-withdraw.md`). */
+const REQUEST_WITHDRAW = contractChange("browser-request-withdraw");
 
 export type PlacedBrowsersOptions = {
   devices: Pick<WorkDevices, "ask" | "onWorkDevice" | "version">;
@@ -969,6 +971,25 @@ export class PlacedBrowsers implements PlacedBrowserSink {
     return this.order(taskId, "inf:task-browser:request", { request });
   }
 
+  /**
+   * A refused card's request there goes back, decided there against the
+   * browser `handle` names. A computer without the change keeps it, and its
+   * crewmate's next browser command says how to take it back.
+   */
+  withdrawRequest(taskId: string, handle: TaskBrowserHandle): Promise<TaskBrowserCommandResult> {
+    const deviceId = this.options.deviceOf(taskId);
+    if (
+      !deviceId ||
+      !listsChange(this.options.devices.version(deviceId)?.changes, REQUEST_WITHDRAW)
+    )
+      return Promise.resolve({
+        ok: false,
+        // i18n-exempt: a refused card's give-back reads it, not shown to a person
+        text: `${this.where(taskId)} keeps the request until Infinitary there is updated.`,
+      });
+    return this.command(taskId, "inf:task-browser:withdraw", { handle });
+  }
+
   savedSignInFor(taskId: string, site: string): OfferedSignIn | undefined {
     return this.keeps(taskId) ? offeredSignIn(this.fact(taskId), site) : undefined;
   }
@@ -1498,6 +1519,12 @@ export class HomeBrowsers {
     return this.there.holds(taskId)
       ? this.there.requestHelp(taskId, request)
       : this.local.requestHelp(taskId, request);
+  }
+
+  withdrawRequest(taskId: string, handle: TaskBrowserHandle): Promise<TaskBrowserCommandResult> {
+    return this.there.holds(taskId)
+      ? this.there.withdrawRequest(taskId, handle)
+      : this.local.withdrawRequest(taskId, handle);
   }
 
   takeControl(taskId: string, handle?: TaskBrowserHandle): Promise<TaskBrowserCommandResult> {

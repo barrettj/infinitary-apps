@@ -1606,7 +1606,9 @@ A card the supervisor refuses after that pause,
 such as by the one-question rule read again as it goes up,
 takes the request back as a withdrawal does (`CardBrowserActions.giveBack`),
 since the captain never sees it.
-Only the browser that card paused goes back.
+Only the browser that card paused goes back:
+the browser's owner decides as control changes, against the handle the pause gave (`TaskBrowsers.withdrawRequest`),
+on the computer the browser runs on ("On another computer").
 A request that was already waiting before the card, or one whose card for that same browser is up, stays as it is, and so does a browser the captain took meanwhile or one opened since.
 A request card for an older browser asks nothing of the new one, so it keeps nothing waiting.
 The card's live attachment carries `handoff`,
@@ -1891,6 +1893,8 @@ The captain reads and drives it from the home as the captain does one here (`Pla
   A computer without the change sends its stream alone, which the home paces for that view, with no field and no still.
 - Take control, the captain's input, Return control, Stop browser, Open again, a request card's pause and the task's close are orders to that computer (`browserOrders`, `src/shared/workBrowsers.ts`), answered there by the same rules.
   Out of reach, each is refused in words and nothing is done.
+- A refused card's request goes back by an order to that computer with the handle its pause gave (`inf:task-browser:withdraw`, `browser-request-withdraw`), decided there by the same rule.
+  A computer without the change is never asked: its browser keeps the request, and its crewmate's next browser command says how to take it back.
 - A page's dialog reaches the home in that computer's fact, and the captain's OK or Cancel is an input order to that computer (`browser-page-dialogs`, `src/shared/contract-changes/`).
   The take and input orders say whether the captain's window draws a dialog (`dialogs`), so a view on a paired computer that does not list the change leaves the page's dialog Cancel, and a computer that does not list it answers every dialog Cancel and refuses the answer in words.
 - What that computer has the home do once - a line on the task's timeline, the crewmate's wake on a return - arrives as a work request that the conversation's ledger answers once (`inf:work:browser-event`, `docs/helper.md` "Holding a conversation").

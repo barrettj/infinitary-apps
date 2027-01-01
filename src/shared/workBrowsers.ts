@@ -184,6 +184,16 @@ export const browserOrders = {
     ]),
   },
   /**
+   * A card the request paused the browser for was refused
+   * (`browser-request-withdraw`): the request goes back only while the
+   * browser `handle` names still waits on it there.
+   */
+  "inf:task-browser:withdraw": {
+    effect: "change",
+    request: aboutBrowser({ handle: taskBrowserHandleSchema }),
+    response: taskBrowserCommandResultSchema,
+  },
+  /**
    * The retired lending of a saved sign-in's copy: a computer with
    * `kept-sign-ins` refuses it in words, and uses `use-sign-in` instead.
    */

@@ -92,11 +92,17 @@ export class BrowserControl {
    * "Asking for help"): the browser is its own again, every page, sign-in
    * and ref as it was, and its unused half hour starts again. Refused once
    * the captain has taken control (`held`), and said plainly when nothing
-   * waits. Its card is its own to close.
+   * waits. Its card is its own to close. With `handle`, a refused card's
+   * request (`TaskBrowsers.withdrawRequest`): only the browser it names.
    */
-  withdraw(taskId: string): BrowserAnswer {
+  withdraw(taskId: string, handle?: TaskBrowserHandle): BrowserAnswer {
     const browser = this.core.browsers.get(taskId);
     if (!browser) return refused("No browser is open for this task, so no request waits.");
+    if (!this.core.isHandled(browser, handle))
+      return refused(
+        // i18n-exempt: a refused card's give-back reads it, not shown to a person
+        "The browser that request paused is no longer running, so it waits on nothing.",
+      );
     if (browser.control !== "waiting") {
       return refused(
         "No request for the captain's help waits on this browser: it is yours to use as it is.",

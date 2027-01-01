@@ -1139,6 +1139,15 @@ export type CrewSupervisorOptions = {
           taskId: string,
           request: TaskBrowserRequest & { site: string },
         ) => Promise<{ ok: true; handle: TaskBrowserHandle } | { ok: false; text: string }>;
+        /**
+         * A card that paused the browser `handle` names was refused: its
+         * request goes back, decided by the browser's owner, only while
+         * that browser still waits on it (docs/task-browser.md, "From a card").
+         */
+        withdrawRequest?: (
+          taskId: string,
+          handle: TaskBrowserHandle,
+        ) => Promise<TaskBrowserCommandResult>;
         /** The captain's click on a request card's open-browser action. */
         takeControl: (
           taskId: string,
