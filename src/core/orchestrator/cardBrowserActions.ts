@@ -174,14 +174,7 @@ export class CardBrowserActions {
    * so a browser opened since keeps what it waits on, and one the captain
    * took in between stays theirs. Its refusal in those cases is the answer.
    *
-   * Returns the words that tell the crewmate not to wait on the card and
-   * how to take its request back itself when the owner did not confirm it
-   * went back, such as on a computer not yet updated or out of reach: nobody
-   * will see the request, and the idle ladder reads the wait as the
-   * captain's move. What the home knows of a browser on another computer
-   * can lag its pause there, as that computer tells its browser's news one
-   * at a time, so only a browser known to be replaced since, stopped, or
-   * held by the captain gets no words.
+   * Returns `unseenRequest`'s words when the owner did not confirm it.
    */
   async giveBack(taskId: string, paused: TaskBrowserHandle): Promise<string | undefined> {
     try {
@@ -190,6 +183,19 @@ export class CardBrowserActions {
     } catch (error) {
       console.warn(`Could not give back task ${taskId}'s paused browser:`, error);
     }
+    return this.unseenRequest(taskId, paused);
+  }
+
+  /**
+   * The words that tell a refused card's crewmate not to wait on it, and how
+   * to take back the request it paused the browser for if that still waits:
+   * nobody will see it, and the idle ladder reads the wait as the captain's
+   * move. What the home knows of a browser on another computer can lag that
+   * computer, which tells its browser's news one at a time, so only a
+   * browser known to be replaced since, stopped, or held by the captain
+   * gets no words.
+   */
+  unseenRequest(taskId: string, paused: TaskBrowserHandle): string | undefined {
     const fact = this.options.browsers?.fact(taskId);
     const standing = attachmentStanding(paused, fact);
     if (

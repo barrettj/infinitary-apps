@@ -1402,17 +1402,21 @@ export class CrewmateCards {
     // A card refused after the pause, such as by the one-question rule read
     // again as it goes up, gives that browser back; a request card for the
     // same browser already up, this one included when a later step failed,
-    // keeps it waiting. When the give-back is not confirmed, the refusal
-    // tells the crewmate how to take the request back itself.
+    // keeps it waiting. Only a pause this card made goes back on its own;
+    // otherwise, or when the give-back is not confirmed, the refusal tells
+    // the crewmate how to take the request back itself, since the home may
+    // not yet have heard that an earlier request there was withdrawn.
     const result = paused
       ? paused.then((browser) =>
           Promise.resolve()
             .then(() => show())
             .catch(async (refused: unknown) => {
-              if (pausesHere && !this.requestCardUp(task.id, browser)) {
-                const stillWaits = await this.browser.giveBack(task.id, browser);
-                if (stillWaits && refused instanceof Error)
-                  refused.message = `${refused.message} ${stillWaits}`;
+              if (!this.requestCardUp(task.id, browser)) {
+                const unseen = pausesHere
+                  ? await this.browser.giveBack(task.id, browser)
+                  : this.browser.unseenRequest(task.id, browser);
+                if (unseen && refused instanceof Error)
+                  refused.message = `${refused.message} ${unseen}`;
               }
               throw refused;
             }),

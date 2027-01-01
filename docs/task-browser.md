@@ -1613,7 +1613,9 @@ A request that was already waiting before the card, or one whose card for that s
 A request card for an older browser asks nothing of the new one, so it keeps nothing waiting.
 When the give-back is not confirmed,
 such as on a computer out of reach or not yet updated, whose news of the pause may not have reached the home yet,
-the card's refusal tells its crewmate not to wait on the card, and to withdraw the request if its browser still says it is paused for the captain's help.
+or when the request was already waiting as the home last heard and no card for that browser is up,
+as after a withdrawal there whose news has not arrived,
+the card's refusal tells its crewmate not to wait on the card, and to withdraw the request if its browser still says it is paused for the captain's help (`CardBrowserActions.unseenRequest`).
 A browser known to be replaced since, stopped, or held by the captain gets no such words.
 The card's live attachment carries `handoff`,
 and its strip is drawn as attention,
