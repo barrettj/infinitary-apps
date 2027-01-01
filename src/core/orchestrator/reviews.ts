@@ -61,7 +61,7 @@ import { checkedOutHead } from "./checkedOutHead";
 import { briefCarriesPictures } from "./crewBrief";
 import type { TaskRuntime } from "./crewRuntime";
 import type { CrewSupervisorOptions, FirstmateHooks } from "./crewSupervisorOptions";
-import { dependencyClosedOnce } from "./deliveryWakes";
+import { closeToldKey, closeToldOnces } from "./deliveryWakes";
 import { keepsFindingWaits, keptWaits } from "./findingWaits";
 import {
   type CaptainCardFacts,
@@ -1451,7 +1451,8 @@ export class Reviews {
   /**
    * The newest review verdict a builder knows, named by when it was recorded,
    * or by the newest close since of a task it keeps a finding waiting on
-   * whose steer it read (`answerSlot`, `dependencyClosedWake`): none while a
+   * whose steer it read, as its dependency or as the part it was built on
+   * (`answerSlot`, `closeToldOnces`): none while a
    * verdict's findings, or the word of one that waits on other work, still
    * wait for it to read them. Findings the lane set aside are the first
    * mate's to pass on and wait no longer. A report answers only the verdict,
@@ -1468,12 +1469,8 @@ export class Reviews {
     const builder = this.options.tasks.get(builderId);
     if (waits || !builder) return undefined;
     const read = (carrier: TaskRecord) =>
-      this.options.inbox.woken(builderId, dependencyClosedOnce(carrier)) &&
-      !unheard.some(
-        (inner) =>
-          inner?.kind === "dependency-closed" &&
-          inner.dependency.key === (carrier.key || carrier.id),
-      );
+      closeToldOnces(carrier).some((once) => this.options.inbox.woken(builderId, once)) &&
+      !unheard.some((inner) => closeToldKey(inner) === (carrier.key || carrier.id));
     return this.answerSlot(this.options.tasks.graph.verdictReviewOf(builder), builder, read);
   }
 

@@ -69,12 +69,13 @@ function movedPath(
 }
 
 /**
- * The task a wait named by `ref` is recorded on: the named task, or the one
- * carrying its work since it was replaced (INF-1826), and for `waiterId`'s
- * own wait the one its wait moved on to, as an after-merge step's handover
- * moves it with no replacement - each in turn, in whatever order they came.
- * A report's `waits_on` and a review finding's `waitsOn` both resolve
- * through it.
+ * The task a wait named by `ref` is recorded on: for `waiterId`'s own wait
+ * the one its wait moved on to, as an after-merge step's handover moves it
+ * with no replacement, and the one carrying a task's work since it was
+ * replaced (INF-1826) - each in turn, in whatever order they came, the
+ * wait's own move first, since a replacement written after the wait left a
+ * task moved nothing of it. A report's `waits_on` and a review finding's
+ * `waitsOn` both resolve through it.
  */
 export function waitTarget(
   tasks: TaskService,
@@ -87,8 +88,8 @@ export function waitTarget(
   let carrier = named;
   for (const seen = new Set<string>(); !seen.has(carrier.id); ) {
     seen.add(carrier.id);
-    const replaced = tasks.graph.carrierOf(carrier.id) ?? carrier;
-    carrier = tasks.get(movedPath(moves, replaced.id).at(-1) ?? replaced.id) ?? replaced;
+    const moved = tasks.get(movedPath(moves, carrier.id).at(-1) ?? carrier.id) ?? carrier;
+    carrier = tasks.graph.carrierOf(moved.id) ?? moved;
   }
   return { named, carrier };
 }

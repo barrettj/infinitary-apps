@@ -8,9 +8,9 @@ import { TaskService } from "../tasks/taskService";
 import { answerHoldsNoPart, reviewPartQuestion } from "./baseFollow";
 import {
   baseApprovalEndedWake,
-  baseClosedUnmergedOnce,
   baseClosedUnmergedWake,
   baseMovedWake,
+  closeToldOnces,
   dependencyClosedOnce,
   dependencyClosedWake,
   mergeLineOnce,
@@ -226,8 +226,7 @@ export class DependencySteers {
         (old) =>
           old.status === "dropped" &&
           // A part built on the dropped task heard of its close in its own steer.
-          (this.host.inbox.woken(record.id, dependencyClosedOnce(old)) ||
-            this.host.inbox.woken(record.id, baseClosedUnmergedOnce(old))) &&
+          closeToldOnces(old).some((once) => this.host.inbox.woken(record.id, once)) &&
           !this.host.inbox.woken(record.id, waitMovedOnce(old, task)),
       );
       if (told.length === 0) return [];

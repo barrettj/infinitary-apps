@@ -773,7 +773,7 @@ A test that fails outside the crewmate's change is a follow-up only when it also
 A report's `waits_on` records an existing open task whose close gives what its work needs as a `blocks` link,
 which holds its start and merge like every wait,
 on the task carrying its work when a `replaced-by` link or a shipped slice's after-merge step moved it,
-in whichever order (`waitTarget`),
+in whichever order, the wait's own move first (`waitTarget`),
 refusing an unknown,
 closed,
 own or circular key (`TaskService.graph.linkWaits`;

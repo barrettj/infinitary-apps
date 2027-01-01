@@ -1135,7 +1135,8 @@ No captain's answer clears such a failure, so it is never a question, and sendin
 The record refuses `waitsOn` anywhere but on an auto-fix finding at error or warning, since a question or a note waits on no task.
 It refuses a key that is no task, a closed task, the change itself or its review, resolving a replaced task to the one carrying its work as a report's `waits_on` does,
 and a task whose wait of the change's moved on to another, as by a shipped slice's after-merge step, to that one,
-following replacements and such moves along the same wait in whichever order they came (`waitTarget`).
+following replacements and such moves along the same wait in whichever order they came,
+the wait's own move before a task's replacement, since a replacement written after the wait moved on carries none of it (`waitTarget`).
 The host then records the verdict and,
 in the same write,
 a `blocks` link from that task to the change,
@@ -1180,6 +1181,7 @@ the captain's turn still returns none, and a later report before a new verdict i
 Which of those a report answers is what its builder knew when it made it (`Reviews.verdictHeard`, kept with a report a restart gives its turn again),
 so a report made before that task closed answers the wait still running, however late its return is read,
 and so does one made while the builder's word of that close is still unread, queued or steered into a turn that has not taken it.
+Where that task is the part the builder was built on and it closed without merging, the word that the part under it closed tells the builder in the close's place, and counts the same (`closeToldOnces`).
 The reviewer then reads the new result at that version, with the check's result the push condition names.
 A home on an older build drops the field,
 so a computer that runs work refuses such a report before sending it,
@@ -1193,7 +1195,9 @@ its review section recognized in either words,
 and a brief or handoff still on the lane when it is delivered (`fitWaitWords`),
 a brief that carries the captain's pictures reworded beside them, which stay as they are,
 the lane's brief known by the row its `briefed` event names.
-Only the brief's own verdict and push condition lines are reworded, so the captain's words and a report quoting those rules arrive as written:
+Only the brief's own verdict and push condition lines are reworded,
+known by the rules written beside them, the honor rules after the verdict line and the live validation rules before the push condition line,
+so the captain's words and a report quoting those rules arrive as written, a whole copy of either line included:
 they tell its reviewer to leave such a finding unrecorded,
 report with no validation and name that task and the finding to the first mate,
 and the #2120 refusal there names that way on too (`review-finding-waits-on.md`).
@@ -1205,8 +1209,9 @@ no card handoff and the builder's one word of each waiting finding,
 a result after the owner closed that returns though the builder's answer to the wait went, the fix sent again, and refused after that,
 a report made before the owner closed whose return is read after it,
 a report made before the builder read the owner's close,
+or read that the part under it closed without merging,
 two waits of the reviewer's one replacement joined,
-a wait a shipped slice's after-merge step took on, named by the slice or by a task it replaced,
+a wait a shipped slice's after-merge step took on, named by the slice or by a task it replaced, and kept there when a task replaces the slice after its merge,
 both returns,
 and the owner's landing that resumes the builder while the change stays held until the review clears the revised version.
 `reviews.crewStop.test.ts` holds the word taken back, behind a stop and queued behind a busy turn.
@@ -1217,7 +1222,7 @@ whether or not the change can be read,
 and a conversation restarted past its limit served the assignment at the head there now,
 whichever words its brief was minted in,
 and a brief with the captain's pictures sent again after a failed first turn, its pictures with it, and once more past the limit, its pictures alone,
-the captain's words quoting the newer rule unchanged in both.
+the captain's words quoting the newer rule, and a whole copy of the push condition line, unchanged in both.
 
 ### When a change outgrows its plan
 

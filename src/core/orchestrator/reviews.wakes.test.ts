@@ -30,7 +30,7 @@ import { bindTool } from "../session/tools";
 import type { CrewmateSpec } from "./crewSession";
 import { IDLE_NUDGE_TEXT } from "./idleWakes";
 import { REVIEW_NEW_HEAD_NEXT, REVIEWER_IDLE_NEXT, reviewFindingsNext } from "./reportWakes";
-import { PUSH_CONDITION_CONFIRM } from "./reviewBrief";
+import { PUSH_CONDITION_CONFIRM, pushConditionLine } from "./reviewBrief";
 import { renderReviewHistory } from "./reviewHistory";
 import { mayWait } from "./routineWakes";
 import { renderWake } from "./wakes";
@@ -881,20 +881,24 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
   // finding's wait before the retry, which cannot read the change there: the brief goes again in
   // the older build's words, its pictures with it. Once that conversation is past its limit, the
   // restart's words carry the brief, and the pictures go again alone. Only the brief's own rules
-  // change: the captain's words quoting the newer rule reach both as the captain wrote them.
+  // change: the captain's words quoting the newer rule reach both as the captain wrote them, a
+  // whole copy of the push condition line on its own line among them.
   it("words a review brief with the captain's pictures for the computer that takes it again", async () => {
     const repo = gitRepo();
     try {
       const state = { away: false, lists: true, unread: false, head: HEAD };
       const pictures = keepImages(randomUUID(), [{ ...pngImage, name: "meter.png" }]);
       const quote = `Hold the reviewer to this rule as written: ${PUSH_CONDITION_CONFIRM}`;
-      const env = await reviewOnMini(repo, state, pictures, `fix it\n${quote}`);
+      const copied = pushConditionLine(undefined);
+      const env = await reviewOnMini(repo, state, pictures, `fix it\n${quote}\n${copied}`);
       const { supervisor, reviewer, fresh, reviewId } = env;
       await tick();
       await vi.waitFor(() => expect(reviewer.promptCalls).toHaveLength(1));
       const newer = reviewer.promptCalls[0] ?? "";
       expect(newer).toContain("waitsOn");
-      expect(newer.split(PUSH_CONDITION_CONFIRM)).toHaveLength(3);
+      // The captain's copy and the brief's own line are the same line.
+      expect(newer.split(`\n${copied}\n`)).toHaveLength(3);
+      expect(newer.split(PUSH_CONDITION_CONFIRM)).toHaveLength(4);
       expect(reviewer.promptImageCalls[0]).toEqual([pngImage]);
       reviewer.emit({ type: "turn_failed", taskId: reviewId, error: "Internal error" });
       reviewer.emit({ type: "turn_end", taskId: reviewId });
@@ -915,25 +919,24 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
       const retry = served.join("\n\n");
       expect(fold).toContain("folded into a summary");
       // Line by line, the retry is the brief with its picture named before the computers, and
-      // only its verdict and push condition rules reworded.
-      const rules = ["Your verdict is the typed review record on ", "Push condition: "];
-      const reworded = (text: string) =>
-        text.split("\n").filter((line) => rules.some((rule) => line.startsWith(rule)));
-      const kept = (text: string) =>
-        text.split("\n").filter((line) => !rules.some((rule) => line.startsWith(rule)));
-      expect(kept(retry)).toEqual(kept(newer.replace(computers, `\n\n${attached}${computers}`)));
-      expect(reworded(retry)).toHaveLength(2);
-      expect(reworded(retry)).not.toEqual(reworded(newer));
-      const [verdict, push] = rules.map((rule) =>
-        reworded(retry).find((line) => line.startsWith(rule)),
-      );
+      // only its own verdict and push condition lines reworded: the captain's copy stays.
+      const before = newer.replace(computers, `\n\n${attached}${computers}`).split("\n");
+      const after = retry.split("\n");
+      expect(after).toHaveLength(before.length);
+      const reworded = after.filter((line, index) => line !== before[index]);
+      expect(reworded).toHaveLength(2);
+      const [verdict, push] = reworded;
+      expect(verdict).toMatch(/^Your verdict is the typed review record on /);
       expect(verdict).toContain(older);
+      expect(push).toMatch(/^Push condition: /);
       expect(push).toContain("do not record that finding: hand it to the first mate");
-      expect(reworded(retry).join("\n")).not.toContain("waitsOn");
-      expect(retry).toContain(older);
+      expect(reworded.join("\n")).not.toContain("waitsOn");
+      expect(after).toContain(quote);
+      expect(after).toContain(copied);
       expect(retry.split(quote)).toHaveLength(2);
-      expect(retry.replace(quote, "")).not.toContain("waitsOn");
-      expect(retry.split(PUSH_CONDITION_CONFIRM)).toHaveLength(2);
+      expect(retry.split(`\n${copied}\n`)).toHaveLength(2);
+      expect(retry.replace(quote, "").replace(copied, "")).not.toContain("waitsOn");
+      expect(retry.split(PUSH_CONDITION_CONFIRM)).toHaveLength(3);
       expect(retry.split(`at head ${HEAD} - this repository`)).toHaveLength(2);
       expect(retry.split(attached)).toHaveLength(2);
       expect(reviewer.promptImageCalls[1]).toEqual([pngImage]);
@@ -950,9 +953,11 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
       const restarted = fresh.promptCalls[0] ?? "";
       expect(restarted).toContain("Your conversation has restarted");
       expect(restarted).toContain(older);
+      for (const line of reworded) expect(restarted.split(line)).toHaveLength(2);
       expect(restarted.split(quote)).toHaveLength(2);
-      expect(restarted.replace(quote, "")).not.toContain("waitsOn");
-      expect(restarted.split(PUSH_CONDITION_CONFIRM)).toHaveLength(2);
+      expect(restarted.split(`\n${copied}\n`)).toHaveLength(2);
+      expect(restarted.replace(quote, "").replace(copied, "")).not.toContain("waitsOn");
+      expect(restarted.split(PUSH_CONDITION_CONFIRM)).toHaveLength(3);
       expect(restarted.split(`at head ${HEAD} - this repository`)).toHaveLength(2);
       expect(restarted.split(attached)).toHaveLength(2);
       expect(fresh.promptImageCalls[0]).toEqual([pngImage]);
