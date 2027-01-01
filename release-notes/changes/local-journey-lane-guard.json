@@ -1,0 +1,8 @@
+{
+  "exclusions": [
+    {
+      "id": "local-journey-lane-guard",
+      "reason": "Prevents local Playwright checks from pulling in unselected journeys or mixing parallel and desktop lanes. No shipped app behavior changes."
+    }
+  ]
+}

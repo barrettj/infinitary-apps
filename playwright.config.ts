@@ -11,7 +11,7 @@ import { jobCores, jobMemory } from "./scripts/job-cores.ts";
 import { nodeFloorRefusal } from "./scripts/node-floor.ts";
 // Each worker reloads this config, so each starts the load clock its waits run on (INF-1083).
 import "./tests/helpers/budgets";
-import { E2E_MAX_WORKERS, E2E_PROJECTS } from "./tests/e2e/lanes";
+import { E2E_MAX_WORKERS, E2E_PROJECTS, isParallelJourney } from "./tests/e2e/lanes";
 import { runDir } from "./tests/e2e/runEvidence";
 
 const tooOld = nodeFloorRefusal();
@@ -34,54 +34,68 @@ if (process.argv[2] === "test" && !process.env.CI) {
     "--ui",
     "-x",
   ]);
+  const optionalValues = new Set(["--debug", "--only-changed", "--update-snapshots", "-u"]);
+  const args = process.argv.slice(3);
+  const enabledFlags = new Set<string>();
   const filters: string[] = [];
-  let optionValue = false;
-  let variadic = false;
-  for (const arg of process.argv.slice(3)) {
-    if (arg.startsWith("-")) {
-      // Value-taking options (including variadic --project) are not file filters.
-      optionValue = !arg.includes("=") && !flags.has(arg);
-      variadic = arg === "--project";
-    } else if (!optionValue) {
-      filters.push(arg);
-    } else if (!variadic) {
-      optionValue = false;
+  let value: "required" | "optional" | "project" | "projects" | undefined;
+  for (const arg of args) {
+    // Playwright discards arguments after -- instead of using them as file filters.
+    if (arg === "--") break;
+    if (value === "required" || value === "project") {
+      value = value === "project" ? "projects" : undefined;
+    } else if (arg.startsWith("-")) {
+      if (flags.has(arg)) enabledFlags.add(arg);
+      value =
+        flags.has(arg) || arg.includes("=")
+          ? undefined
+          : arg === "--project"
+            ? "project"
+            : optionalValues.has(arg)
+              ? "optional"
+              : "required";
+    } else if (value !== "projects") {
+      if (!value) filters.push(arg);
+      value = undefined;
     }
   }
-  if (
-    !process.argv.includes("--list") &&
-    !(
-      filters.length > 0 &&
-      filters.every((arg) => {
-        const file = arg.replace(/:\d+(?::\d+)?$/, "");
-        return (
-          /\.spec\.tsx?$/.test(file) && (existsSync(file) || existsSync(join("tests/e2e", file)))
-        );
-      })
-    )
-  ) {
-    throw new Error(
-      "Full end-to-end runs are CI-only. Start verify.yml for your branch: " +
-        "gh workflow run verify.yml --ref <branch>. Locally, name the affected " +
-        "test file: pnpm exec playwright test tests/e2e/<file>.spec.ts " +
-        "(add --no-deps for renderer/application specs).",
-    );
-  }
-  // INF-800: with CI mode on, a committed journey runs only through CI
-  // (docs/testing.md, "Where the heavy checks run"). A throwaway picture or
-  // demo script, which is never committed, still runs here.
-  const refusal = process.argv.includes("--list")
-    ? undefined
-    : ciModeRefusal("journeys", process.env, process.cwd(), process.argv.slice(3));
-  if (
-    refusal &&
-    filters.some((arg) => {
+  if (!enabledFlags.has("--list")) {
+    const files = filters.map((arg) => {
       const file = arg.replace(/:\d+(?::\d+)?$/, "");
-      const path = existsSync(file) ? file : join("tests/e2e", file);
-      return spawnSync("git", ["ls-files", "--error-unmatch", "--", path]).status === 0;
-    })
-  ) {
-    throw new Error(refusal);
+      return existsSync(file) ? file : join("tests/e2e", file);
+    });
+    if (!files.length || !files.every((file) => /\.spec\.tsx?$/.test(file) && existsSync(file))) {
+      throw new Error(
+        "Full end-to-end runs are CI-only. Start verify.yml for your branch: " +
+          "gh workflow run verify.yml --ref <branch>. Locally, name the affected " +
+          "test file: pnpm exec playwright test tests/e2e/<file>.spec.ts " +
+          "(add --no-deps for styles, renderer and application specs).",
+      );
+    }
+    const parallel = files.filter(isParallelJourney);
+    if (parallel.length && parallel.length !== files.length) {
+      throw new Error(
+        "Run desktop specs separately from styles, renderer and application specs. " +
+          "Run the parallel specs first with --no-deps, then run the desktop specs on their own.",
+      );
+    }
+    // Playwright adds the whole desktop teardown, ignoring the file filters.
+    if (parallel.length && !enabledFlags.has("--no-deps")) {
+      throw new Error(
+        "Add --no-deps to run only the named styles, renderer or application specs. " +
+          "Otherwise Playwright also runs the whole desktop lane.",
+      );
+    }
+    // INF-800: committed journeys run through CI in CI mode; untracked demos still run locally.
+    const refusal = ciModeRefusal("journeys", process.env, process.cwd(), args);
+    if (
+      refusal &&
+      files.some(
+        (file) => spawnSync("git", ["ls-files", "--error-unmatch", "--", file]).status === 0,
+      )
+    ) {
+      throw new Error(refusal);
+    }
   }
 }
 

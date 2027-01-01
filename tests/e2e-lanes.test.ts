@@ -358,6 +358,67 @@ it("keeps every lane, the desktop teardown included, to the tag a run names", ()
   expect(ranWith("")).toHaveLength(4);
 }, 60_000);
 
+it("guards local lane selection before Playwright can run extra journeys", () => {
+  const dir = scratchDir("infinitary-local-lane-selection-");
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
+  const testModule = join(process.cwd(), "node_modules/@playwright/test/index.mjs");
+  const spec = (name: string) => {
+    const file = join(dir, name);
+    writeFileSync(
+      file,
+      `import { test } from ${JSON.stringify(testModule)};
+      test(${JSON.stringify(name)}, () => {});`,
+    );
+    return file;
+  };
+  const application = spec("phase0-guardrails.spec.ts");
+  const renderer = spec("crew-orbit.spec.ts");
+  const desktop = spec("only-desktop.spec.ts");
+  spec("other-desktop.spec.ts");
+  const config = join(dir, "playwright.config.ts");
+  writeFileSync(
+    config,
+    `import config from ${JSON.stringify(join(process.cwd(), "playwright.config.ts"))};
+    export default { ...config, testDir: ${JSON.stringify(dir)}, globalSetup: undefined,
+      tsconfig: ${JSON.stringify(join(process.cwd(), "tsconfig.node.json"))},
+      projects: config.projects.filter(({ name }) => name !== 'styles'),
+      reporter: 'list', outputDir: ${JSON.stringify(join(dir, "output"))} };`,
+  );
+  const run = (args: string[]) =>
+    spawnSync(
+      process.execPath,
+      ["node_modules/@playwright/test/cli.js", "test", "--config", config, ...args],
+      {
+        encoding: "utf8",
+        env: { ...process.env, CI: "", INFINITARY_E2E_TAG: "", INFINITARY_CHECKS: "local" },
+      },
+    );
+
+  for (const [args, message] of [
+    [[application, desktop], "Run desktop specs separately"],
+    [["--no-deps", desktop, application], "Run desktop specs separately"],
+    [[application], "Add --no-deps"],
+    [[renderer], "Add --no-deps"],
+    [["--grep", "--no-deps", application], "Add --no-deps"],
+    [["--grep", "--list", application], "Add --no-deps"],
+    [["--", application, desktop], "Full end-to-end runs are CI-only"],
+  ] as const) {
+    const result = run([...args]);
+    expect.soft(result.status, result.stdout + result.stderr).toBe(1);
+    expect.soft(result.stderr).toContain(message);
+    expect.soft(result.stdout).not.toContain("Running ");
+  }
+  for (const [args, name] of [
+    [["--no-deps", application], "phase0-guardrails.spec.ts"],
+    [[desktop], "only-desktop.spec.ts"],
+  ] as const) {
+    const result = run([...args]);
+    expect.soft(result.status, result.stdout + result.stderr).toBe(0);
+    expect.soft(result.stdout).toContain(name);
+    expect.soft(result.stdout).toContain("1 passed");
+  }
+}, 60_000);
+
 // A harmless journey through the real project config, with app fixtures removed:
 // the runner starts workers, which reload the config without CLI file arguments.
 for (const ci of ["", "true"]) {

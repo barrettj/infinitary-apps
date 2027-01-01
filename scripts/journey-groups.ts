@@ -22,12 +22,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  APPLICATION_SUITES,
-  FAR_LINUX_JOURNEYS,
-  PROJECT_MAC_JOURNEYS,
-  RENDERER_SUITES,
-} from "../tests/e2e/lanes.ts";
+import { FAR_LINUX_JOURNEYS, isParallelJourney, PROJECT_MAC_JOURNEYS } from "../tests/e2e/lanes.ts";
 import { balanceShards, fileWeights, type ShardTimings } from "./shard-balance.ts";
 
 export type JourneyPlatform = "linux" | "mac" | "mac-hosted";
@@ -70,14 +65,10 @@ const specs = (dir: string) =>
  * listing).
  */
 export function laneFiles(lane: JourneyLane): string[] {
-  const shared = new Set(
-    [...RENDERER_SUITES, ...APPLICATION_SUITES].map((pattern) => pattern.replace(/^\*\*\//, "")),
-  );
   const journeys = specs("tests/e2e");
-  const inParallel = (file: string) => shared.has(file.slice("tests/e2e/".length));
   return lane === "parallel"
-    ? [...specs("tests/renderer"), ...journeys.filter(inParallel)].toSorted()
-    : journeys.filter((file) => !inParallel(file)).toSorted();
+    ? [...specs("tests/renderer"), ...journeys.filter(isParallelJourney)].toSorted()
+    : journeys.filter((file) => !isParallelJourney(file)).toSorted();
 }
 
 /**

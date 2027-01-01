@@ -1,3 +1,5 @@
+import { basename, resolve, sep } from "node:path";
+
 /**
  * Renderer-only behavior: no native key hold, sign-in, permissions, restart,
  * containment, client boundary or worktree-settlement claim. These still use
@@ -352,17 +354,28 @@ export const PROJECT_MAC_JOURNEYS = [
   "quiet-messages.spec.ts",
 ];
 
+const STYLES_TEST_DIR = "tests/renderer";
+const PARALLEL_SUITES = [...RENDERER_SUITES, ...APPLICATION_SUITES];
+const parallelNames = new Set(PARALLEL_SUITES.map((pattern) => basename(pattern)));
+
+export function isParallelJourney(file: string): boolean {
+  return (
+    parallelNames.has(basename(file)) ||
+    resolve(file).startsWith(`${resolve(STYLES_TEST_DIR)}${sep}`)
+  );
+}
+
 /** Shared by execution and INF-658's measured Mac placement. */
 export const E2E_MAX_WORKERS = 10;
 
 export const E2E_PROJECTS = [
   // Focused stylesheet composition, outside user-journey specs.
-  { name: "styles", testDir: "tests/renderer", teardown: "desktop" },
+  { name: "styles", testDir: STYLES_TEST_DIR, teardown: "desktop" },
   { name: "renderer", testMatch: RENDERER_SUITES, teardown: "desktop" },
   { name: "application", testMatch: APPLICATION_SUITES, teardown: "desktop" },
   {
     name: "desktop",
-    testIgnore: [...RENDERER_SUITES, ...APPLICATION_SUITES],
+    testIgnore: PARALLEL_SUITES,
     workers: 1,
     // A teardown lane runs after the parallel lanes even when one fails. This
     // keeps voice, paint budgets and demo recordings on a quiet host without
