@@ -61,6 +61,7 @@ import { checkedOutHead } from "./checkedOutHead";
 import { briefCarriesPictures } from "./crewBrief";
 import type { TaskRuntime } from "./crewRuntime";
 import type { CrewSupervisorOptions, FirstmateHooks } from "./crewSupervisorOptions";
+import { keepsFindingWaits, waitTarget } from "./findingWaits";
 import {
   type CaptainCardFacts,
   type RepairAssessmentFacts,
@@ -76,7 +77,7 @@ import {
 } from "./mergeAuthorization";
 import { ownChangeLines } from "./ownChangeLines";
 import type { QuietLookWait } from "./quietLook";
-import { fixFindings, fixOnce } from "./repeatedFixes";
+import { fixFindings, fixOnce, waitingFindings } from "./repeatedFixes";
 import type {
   ReportFacts,
   ReviewReturn,
@@ -406,6 +407,10 @@ export class Reviews {
     const changeSections = await this.host.reviewSections(builder.id, changedFiles ?? []);
     return {
       ...(repair ? { repair } : {}),
+      // A review runs on its builder's computer (`readAssignment`).
+      ...(keepsFindingWaits(this.options.machines, builder.deviceId)
+        ? {}
+        : { noWaitsOn: true as const }),
       builderTitle: builder.title,
       builderGoal: builder.goal?.trim() || builder.title,
       branch: builder.branch,
@@ -1236,6 +1241,27 @@ export class Reviews {
             ?.at ?? at,
         ),
       });
+    // A finding kept waiting on another open task's work asks no fix: its
+    // builder hears once per finding and task what it waits on, so it can
+    // run the check again once that work lands, or report a cause of its own.
+    for (const finding of waitingFindings(typed.findings)) {
+      const target = finding.waitsOn ? waitTarget(this.options.tasks, finding.waitsOn) : undefined;
+      if (!target) continue;
+      const { carrier } = target;
+      // A steer records its once name but enqueues regardless.
+      const once = `finding-waits:${task.id}:${finding.id}:${carrier.id}`;
+      if (this.options.inbox.woken(builder.id, once)) continue;
+      await this.deliverToBuilder(builder, {
+        facts: {
+          kind: "finding-waits",
+          review: task.key,
+          head: sha,
+          finding: renderFinding(finding),
+          dependency: { key: carrier.key || carrier.id, title: carrier.title },
+        },
+        once,
+      });
+    }
     // A finding for the captain goes back to the reviewer that read the
     // change, which puts it to them on its own card (INF-4338's direction
     // D); the first mate is not on that path.
@@ -1252,6 +1278,9 @@ export class Reviews {
           from: builder.key || builder.id,
           head: sha,
           stage: "card",
+          ...(keepsFindingWaits(this.options.machines, builder.deviceId)
+            ? {}
+            : { noWaitsOn: true as const }),
           ...(lines ? { lines } : {}),
           // i18n-exempt: served to the reviewer crewmate in its card handoff, stays English
           excerpt: `Your review of "${builder.title}" holds ${asks.length === 1 ? "a finding" : `${asks.length} findings`} for the captain.${goal ? ` The builder's goal: ${JSON.stringify(goal)}` : ""}`,
@@ -1404,14 +1433,18 @@ export class Reviews {
 
   /**
    * The newest review verdict a builder knows, named by when it was recorded:
-   * none while a verdict's findings still wait for it to read them. Findings
+   * none while a verdict's findings, or the word of one that waits on other
+   * work, still wait for it to read them. Findings
    * the lane set aside are the first mate's to pass on and wait no longer. A
    * report answers only the verdict its builder knew when it wrote it.
    */
   verdictHeard(builderId: string): number | undefined {
     const waits = this.host.unheardRows(builderId).some(({ facts }) => {
       const inner = innerFactsOf(facts);
-      return inner?.kind === "review-handoff" && inner.stage === "fix";
+      return (
+        (inner?.kind === "review-handoff" && inner.stage === "fix") ||
+        inner?.kind === "finding-waits"
+      );
     });
     return waits ? undefined : this.options.tasks.get(builderId)?.delivery?.reviewedAt;
   }
@@ -1616,6 +1649,7 @@ export class Reviews {
         from: builder.key || builder.id,
         head: facts.headSha,
         stage: "reread",
+        ...(facts.noWaitsOn ? { noWaitsOn: true as const } : {}),
         ...(facts.changeLines ? { lines: facts.changeLines } : {}),
         ...(answered ? {} : { at: { revision, stateRevision: state } }),
         excerpt,

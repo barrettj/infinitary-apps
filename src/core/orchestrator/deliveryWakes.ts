@@ -156,6 +156,22 @@ export type DeliveryFacts =
     }
   | {
       /**
+       * A review finding kept waiting on another open task's work
+       * (docs/delivery-rigor.md, "A finding that waits on other work"): the
+       * builder's one word of it per finding and task, since it asks no fix.
+       */
+      kind: "finding-waits";
+      /** The review that keeps it, by key. */
+      review: string;
+      /** The version the review read. */
+      head: string;
+      /** The finding as one line (`renderFinding`). */
+      finding: string;
+      /** The open task that owns its cause, by key and title. */
+      dependency: { key: string; title: string };
+    }
+  | {
+      /**
        * A wait moved after its waiter heard the old task was dropped
        * (INF-1826): the work it waited on goes on in another task.
        */
@@ -1105,6 +1121,13 @@ function renderDependencyClosed(facts: Extract<WakeFacts, { kind: "dependency-cl
     : `${name}, which your task could not merge before, was dropped and no longer holds it. Carry on from where you stopped.`;
 }
 
+/** A waiting finding's one word to its builder, in the crewmate's words. */
+function renderFindingWaits(facts: Extract<WakeFacts, { kind: "finding-waits" }>): string {
+  const { key, title } = facts.dependency;
+  // i18n-exempt: served to the crewmate as its steer, stays English
+  return `Your review ${facts.review} keeps this finding at ${facts.head} waiting on ${key} "${title}", the open task that owns its cause:\n${facts.finding}\nNo fix is asked of you for it. It holds your change until ${key}'s work lands, and you hear when ${key} closes: then bring your change up to date, run the check the finding names again and report its result, which returns to your review. If the cause is in your own change and not in ${key}'s work, report that now with what shows it: your report at this version returns to your review.`;
+}
+
 /** A merge card behind its change, in its author's words (INF-4031). */
 function renderMergeCardBehind(facts: Extract<WakeFacts, { kind: "merge-card-behind" }>): string {
   if (facts.conflict) {
@@ -1626,6 +1649,7 @@ export const DELIVERY_WORDS: KindWords<DeliveryFacts> = {
     `The branch work goes into reports ${facts.check ?? "finished checks"} at ${facts.sha}: ${JSON.stringify(facts.checks)}. Judge whether this clears your declared wait; these facts do not declare your change ready.`,
   "main-check-passed": (facts) => renderMainCheckPassed(facts),
   "dependency-closed": (facts) => renderDependencyClosed(facts),
+  "finding-waits": (facts) => renderFindingWaits(facts),
   "base-approval-ended": (facts) =>
     `${facts.base.key} "${facts.base.title}", whose approved version ${facts.base.head} your working copy started on, is no longer approved to merge. Your own merge waits: it joins a batch only once ${facts.base.key} is approved again, right behind its change or after it merged. Keep working on your own change; if ${facts.base.key} is approved again at another version, bring your branch onto that version before your merge card. Nothing else is needed from you for this.`,
   // i18n-exempt: served to the crewmate as its steer, stays English

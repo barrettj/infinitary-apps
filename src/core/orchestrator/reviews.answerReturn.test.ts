@@ -174,13 +174,18 @@ async function reviewedBuilder(options: { card?: boolean; ask?: boolean } = {}) 
     await reportTurn(builder, taskId, text);
     await tick();
   };
-  /** The reviewer's findings verdict on a returned answer, starting the builder's fix turn when one goes. */
+  /**
+   * The reviewer's findings verdict on a returned answer, starting the
+   * builder's turn when a fix, or the word of a finding that waits on other
+   * work, goes to it.
+   */
   const reverdict = async (findings: ReviewFinding[]) => {
+    const turns = builder.promptCalls.length;
     await reviewTurn({ tasks, specs }, reviewer, 1, reviewId, "The answer leaves a finding.", {
       code: "findings",
       findings,
     });
-    if (fixFindings(findings).length > 0) inTurn = true;
+    if (fixFindings(findings).length > 0 || builder.promptCalls.length > turns) inTurn = true;
   };
   /** The reviewer's typed review of the same findings, as its report tool takes it. */
   const recordReview = (findings: ReviewFinding[]) =>
@@ -197,6 +202,11 @@ async function reviewedBuilder(options: { card?: boolean; ask?: boolean } = {}) 
     builder,
     rereads: () => handoffs(reviewer, REVIEW_HANDOFF_NEXT.reread),
     fixes: () => handoffs(builder, "Auto-fix findings"),
+    /** What the builder heard of findings that wait on other work. */
+    waits: () =>
+      [...builder.promptCalls, ...vi.mocked(builder.steer).mock.calls.map(([text]) => text)].filter(
+        (text) => text.startsWith("Your review "),
+      ),
     asks: () => handoffs(reviewer, "Findings for the captain"),
     builderReports,
     reverdict,
@@ -1348,6 +1358,9 @@ describe("a finding whose cause another open task owns", () => {
       );
       await env.reverdict([{ ...F1, waitsOn: owner.key }]);
       expect(tasks.get(taskId)?.delivery?.reviewVerdict).toBe("findings");
+      // The builder hears what F1 waits on and says it waits too; the review keeps the wait.
+      await env.builderReports("call", "F1 waits on the other repair; nothing to commit yet.");
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
 
       const turns = builder.promptCalls.length;
       tasks.close(owner.id, { status: "done", reason: "merged", actor: "captain" });
@@ -1380,6 +1393,123 @@ describe("a finding whose cause another open task owns", () => {
       });
       expect(tasks.get(taskId)?.delivery?.reviewVerdict).toBe("pass");
       expect(env.asks()).toEqual([]);
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // The maintainers' review of GTN-87's fix: a finding that waits asked no
+  // fix and sent the builder nothing, so it never learned what held its
+  // change, nor could it say the cause was its own.
+  it("tells the builder once what each waiting finding waits on", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks, taskId } = env;
+      const owner = seedTask(tasks, {
+        id: "owner",
+        title: "Repair the failing speech test",
+        status: "running",
+      });
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
+      expect(env.waits()).toHaveLength(1);
+      const word = env.waits()[0];
+      expect(word).toContain(`waiting on ${owner.key} "Repair the failing speech test"`);
+      expect(word).toContain(`F1 warning ${F1.file}:${F1.line} ${F1.text}`);
+      expect(word).toContain("No fix is asked of you for it.");
+      expect(word).toContain("run the check the finding names again");
+      expect(env.fixes()).toHaveLength(1);
+
+      // Its answer that the cause is its own returns to the review at this version.
+      const own =
+        "F1's cause is in this change after all: the speech test fails without the other repair's files.";
+      await env.builderReports("call", own);
+      expect(env.rereads().at(-1)).toContain(own);
+
+      // The same finding on the same task is not told again; a new one is.
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
+      expect(env.waits()).toHaveLength(1);
+      await env.builderReports("call", "Still waiting on the other repair.");
+      await env.reverdict([
+        { ...F1, waitsOn: owner.key },
+        { ...F1, id: "F3", line: 240, waitsOn: owner.key },
+      ]);
+      expect(env.waits()).toHaveLength(2);
+      expect(env.waits()[1]).toContain(`F3 warning ${F1.file}:240`);
+      expect(env.asks()).toEqual([]);
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // A reviewer that corrects the task it named, or drops the wait, leaves
+  // no link of its own behind to refuse the merge card.
+  it("ends a wait the review no longer names and keeps one it did not make", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks, taskId } = env;
+      const open = (id: string, title: string) => seedTask(tasks, { id, title, status: "running" });
+      const named = open("named", "Repair the failing speech test");
+      const corrected = open("corrected", "Repair the speech test's fixture");
+      const before = open("before", "Move the speech settings");
+      // A wait the change had before any review named it.
+      tasks.graph.linkWaits(taskId, [before.id], "firstmate");
+      const waits = () =>
+        tasks.graph
+          .waitingOn(taskId)
+          .map((task) => task.id)
+          .sort();
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      await env.reverdict([
+        { ...F1, waitsOn: named.key },
+        { ...F1, id: "F3", waitsOn: before.key },
+      ]);
+      expect(waits()).toEqual(["before", "named"]);
+
+      await env.builderReports("call", "The speech test fails in the fixture repair's work.");
+      await env.reverdict([{ ...F1, waitsOn: corrected.key }]);
+      expect(waits()).toEqual(["before", "corrected"]);
+
+      await env.builderReports("call", "The fixture repair does not touch the speech test.");
+      await env.reverdict([{ ...F1, id: "F4" }]);
+      expect(waits()).toEqual(["before"]);
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // A fix sent before the finding waited on other work may go once more
+  // after the wait is over, as when the builder shows the cause is its own.
+  it("sends a finding again once its wait is over, and only once", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks } = env;
+      const owner = seedTask(tasks, {
+        id: "owner",
+        title: "Repair the failing speech test",
+        status: "running",
+      });
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
+      expect(env.fixes()).toHaveLength(1);
+
+      await env.builderReports("call", "F1's cause is in this change after all.");
+      await env.reverdict([F1]);
+      expect(env.fixes()).toHaveLength(2);
+
+      await env.builderReports("call", "F1 is not mine to fix here.");
+      await expect(env.recordReview([F1])).rejects.toThrow(
+        "Finding F1 already went to the builder as auto-fix at this version",
+      );
     } finally {
       env.repo.dispose();
     }

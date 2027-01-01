@@ -1391,6 +1391,8 @@ export function accountHoldFacts(
   };
 }
 
+/** A review's word between reviewer and builder, a waiting finding's included, which a crew stop holds. */
 function reviewHandoff(facts: WakeFacts | undefined): boolean {
-  return innerKindOf(facts) === "review-handoff";
+  const kind = innerKindOf(facts);
+  return kind === "review-handoff" || kind === "finding-waits";
 }

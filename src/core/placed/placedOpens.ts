@@ -18,7 +18,6 @@ import { errorText } from "../personal/errorText";
 import { compactionNow } from "../session/compaction";
 import { onConversationTurn } from "../session/conversationTurns";
 import type { ControlProfile, SessionBackend, SessionSpec } from "../session/session";
-import { readsBuilder } from "../tasks/readsBuilder";
 import {
   FRESH_OPEN,
   NeedsNewConversation,
@@ -75,8 +74,6 @@ import { type Device, heldSession, type Placed, trackPlacedReopen, turnThere } f
 
 const BROWSER_POLICY = contractChange("task-browser-policy");
 const JOINED_CREW_PROMPT = contractChange("joined-crew-prompt");
-/** A review finding's waitsOn (`review-finding-waits-on.md`). */
-const REVIEW_FINDING_WAITS = contractChange("review-finding-waits-on");
 /** The idle form of the detach order (`idle-let-go.md`). */
 const IDLE_LET_GO = contractChange("idle-let-go");
 /** The steer order's `first` (`steer-first.md`). */
@@ -258,17 +255,6 @@ export class PlacedOpens {
                 m.settingsRunbooksProjectBehind({ computer: this.reach.nameOf(deviceId) }),
                 deviceId,
                 PROJECT_RUNBOOKS,
-              );
-            // A review there would lose a finding's waitsOn on its way here,
-            // and that finding would go to the builder as a fix.
-            if (
-              readsBuilder(this.options.tasks.get(task)) &&
-              !this.reach.listsChange(deviceId, REVIEW_FINDING_WAITS)
-            )
-              throw new ComputerBehindError(
-                `${this.reach.nameOf(deviceId)} must be updated before it can run a review: this version would drop a finding's wait on another task and send that finding to the builder as a fix.`,
-                deviceId,
-                REVIEW_FINDING_WAITS,
               );
             if (state.backend === "claude") {
               if (!this.options.devices.version(deviceId)) throw new DeviceOutOfReachError();

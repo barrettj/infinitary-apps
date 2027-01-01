@@ -1134,30 +1134,39 @@ in the same write,
 a `blocks` link from that task to the change,
 actor crewmate (`ReportIntake.recordWithWaits`);
 a link that would close a cycle refuses the record too.
-The report that carries the review is taken in that same write, so a refused report leaves neither the record nor the link, and the review becomes the turn's verdict only once its report is taken.
+The record keeps the links it added (`linkedWaits`),
+and the same write ends each link this reviewer's earlier records added that the new record no longer names while that task is open,
+as when the reviewer corrects the task or drops the wait:
+a link that stood before a review named it, or that another added, stays.
+The report that carries the review is taken in that same write, so a refused report leaves neither the record nor the links, and the review becomes the turn's verdict only once its report is taken.
 The finding keeps holding the change, since it blocks as any error or warning does, and the link holds its start and merge until that task closes.
-It goes to neither the builder nor the captain:
-it is no fix the host sends (`fixFindings`),
-so keeping it at the same version is no repeated fix,
-and it is no ask-user finding,
+It never goes to the captain, since it is no ask-user finding,
 so the reviewer gets no card handoff and the captain's turn never starts.
+It is no fix the host sends (`fixFindings`),
+so keeping it at the same version is no repeated fix;
+instead the builder hears once per finding and task (`waitingFindings`, the `finding-waits` wake) what the finding says, which task it waits on, that no fix is asked,
+and that once that work lands it runs the check the finding names again.
+If the cause is in its own change, it reports that,
+and the report returns to the reviewer once per verdict as an answer.
+A fix sent before the finding waited counts no more once a later record of the reviewer's kept it waiting (`repeatedFixes`),
+so when the wait is over the reviewer may send it to the builder once again at the same version.
 The builder hears when that task closes, as with any wait, and runs the check again once that work lands: it fixes none of that task's work.
 Its report of a new version returns to the reviewer as any new head does, and a report with a new result at the same version returns once per verdict as an answer.
 The reviewer then reads the new result at that version, with the check's result the push condition names.
 A home on an older build drops the field,
 so a computer that runs work refuses such a report before sending it,
 and the reviewer reports with no validation and asks the first mate rather than record the finding without its wait.
-A computer that runs work on an older build drops the field from the report it sends,
-so a review runs there only once that computer lists `review-finding-waits-on`:
-until then the review waits for its update,
-as any turn that computer is too old for (`docs/helper.md`,
-"Waiting for its update";
-`review-finding-waits-on.md`).
+A computer that runs work on an older build would drop the field from the report it sends,
+so a review there runs as before with a brief and handoffs that never name `waitsOn` (`keepsFindingWaits`, `ReviewBriefFacts.noWaitsOn`):
+they tell its reviewer to leave such a finding unrecorded,
+report with no validation and name that task and the finding to the first mate,
+and the #2120 refusal there names that way on too (`review-finding-waits-on.md`).
 `reviews.answerReturn.test.ts` holds this through the host's own wiring:
 the refusals,
 a refused report that writes nothing,
-the link,
-no fix or card handoff,
+the link and the links a later record ends,
+no card handoff and the builder's one word of each waiting finding,
+a fix sent again once its wait is over,
 both returns,
 and the owner's landing that resumes the builder while the change stays held until the review clears the revised version.
 `toolCallbacks.test.ts` and `placedReach.test.ts` hold the two older-build directions.

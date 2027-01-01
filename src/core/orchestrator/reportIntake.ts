@@ -58,6 +58,7 @@ import type { CardService } from "./cardService";
 import { checkedOutHead, otherCheckedOutBranch } from "./checkedOutHead";
 import type { TaskRuntime } from "./crewRuntime";
 import type { CrewSupervisorOptions } from "./crewSupervisorOptions";
+import { keepsFindingWaits, WAIT_TO_FIRST_MATE, waitTarget } from "./findingWaits";
 import { type PersonalBriefFacts, renderFollowupBrief } from "./intentBrief";
 import { checkBackReceipt } from "./jobWakes";
 import { READER_DATA_LABEL, readerDataAnswer, readerDataLine } from "./readerData";
@@ -524,10 +525,14 @@ export class ReportIntake {
           ?.at,
         sent: (once) => this.options.inbox.woken(builder.id, once),
       });
+      // A reviewer whose computer drops waitsOn is told no way on through it.
+      const owned = keepsFindingWaits(this.options.machines, record.deviceId)
+        ? "keep it instead with that task's key in waitsOn, which asks the captain nothing: the builder runs the check again once that work lands and never fixes it"
+        : WAIT_TO_FIRST_MATE;
       if (repeated.length)
         // i18n-exempt: refusal served only to the reviewer crewmate
         throw new Error(
-          `Live validation refused: nothing was recorded. ${repeated.length === 1 ? `Finding ${repeated[0]} already went` : `Findings ${repeated.join(", ")} already went`} to the builder as auto-fix at this version (${assigned.head.slice(0, 7)}, evidence revision ${assigned.revision}), and the captain has not answered or replied under your card since. A finding the builder already has from this version stays out of a new record until the builder answers it; once its answer disputes it, says it cannot make it or leaves it unmade, record it as ask-user for the captain, or drop it if the answer settles it. When an open task other than this change owns its cause, as when a check the project requires before a push fails in that task's work, keep it instead with that task's key in waitsOn, which asks the captain nothing: the builder runs the check again once that work lands and never fixes it. Findings with new ids still go to the builder as fixes. Record the review again.`,
+          `Live validation refused: nothing was recorded. ${repeated.length === 1 ? `Finding ${repeated[0]} already went` : `Findings ${repeated.join(", ")} already went`} to the builder as auto-fix at this version (${assigned.head.slice(0, 7)}, evidence revision ${assigned.revision}), and the captain has not answered or replied under your card since. A finding the builder already has from this version stays out of a new record until the builder answers it; once its answer disputes it, says it cannot make it or leaves it unmade, record it as ask-user for the captain, or drop it if the answer settles it. When an open task other than this change owns its cause, as when a check the project requires before a push fails in that task's work, ${owned}. Findings with new ids still go to the builder as fixes. Record the review again.`,
         );
     }
     // A finding waiting on other work holds the change on that work's task.
@@ -546,7 +551,7 @@ export class ReportIntake {
             publication: await this.publishedFrom(current),
           }),
     };
-    let linked: string[] = [];
+    let linked: WaitLinks = { linked: [], ended: [] };
     const write = () => {
       linked = this.recordWithWaits(owner.id, input, context, waits);
       if (currentHead !== undefined)
@@ -600,13 +605,12 @@ export class ReportIntake {
       if (!finding.waitsOn) continue;
       // i18n-exempt: refusal served only to the reviewer crewmate
       const refused = `Live validation refused: nothing was recorded. Finding ${finding.id} waits on ${finding.waitsOn}`;
-      const named = this.options.tasks.resolve(finding.waitsOn);
-      if (!named)
+      const target = waitTarget(this.options.tasks, finding.waitsOn);
+      if (!target)
         throw new Error(
           `${refused}, which is no task. Search with ${appTool("tasks")} and pass its key.`,
         );
-      // A replaced task's wait is recorded on the task carrying its work (INF-1826).
-      const carrier = this.options.tasks.graph.carrierOf(named.id) ?? named;
+      const { named, carrier } = target;
       if (carrier.id === builder.id || carrier.id === review.id)
         throw new Error(
           `${refused}, the change you read or this review: name the other task whose work it waits on, or drop waitsOn for a fix the builder makes in this change.`,
@@ -621,31 +625,75 @@ export class ReportIntake {
   }
 
   /**
-   * Records a validation input, and for a review whose findings wait on
-   * other work, links the change it reads to that work (docs/delivery-rigor.md,
+   * Records a validation input, and for a review, links the change it reads
+   * to the work its findings wait on and ends the waits this reviewer's
+   * earlier records added that it no longer names (docs/delivery-rigor.md,
    * "A finding that waits on other work"), inside the caller's one write: a
-   * link that would close a cycle refuses the record too. Returns the tasks
-   * newly linked.
+   * link that would close a cycle refuses the record too. The record keeps
+   * the waits it added, so a later one can end them.
    */
   private recordWithWaits(
     ownerId: string,
     input: KeptValidationInput,
     context: Parameters<TaskService["delivery"]["recordLiveValidation"]>[2],
     waits: readonly TaskRecord[],
-  ): string[] {
-    this.options.tasks.delivery.recordLiveValidation(ownerId, input, context);
-    if (!waits.length) return [];
+  ): WaitLinks {
+    const reviewer = input.kind === "review" ? context.reviewer : undefined;
+    if (!reviewer) {
+      this.options.tasks.delivery.recordLiveValidation(ownerId, input, context);
+      return { linked: [], ended: [] };
+    }
+    const ended = this.endStaleWaits(ownerId, reviewer, waits);
+    let linked: string[] = [];
     try {
-      return this.options.tasks.graph.linkWaits(
-        ownerId,
-        waits.map((wait) => wait.id),
-        "crewmate",
-      );
+      if (waits.length)
+        linked = this.options.tasks.graph.linkWaits(
+          ownerId,
+          waits.map((wait) => wait.id),
+          "crewmate",
+        );
     } catch (caught) {
       if (caught instanceof TaskGraphRefusal)
         throw new Error(`Live validation refused: nothing was recorded. ${caught.message}`);
       throw caught;
     }
+    this.options.tasks.delivery.recordLiveValidation(
+      ownerId,
+      input,
+      linked.length ? { ...context, linkedWaits: linked } : context,
+    );
+    return { linked, ended };
+  }
+
+  /**
+   * Ends each wait this reviewer's earlier records on the change added
+   * (`linkedWaits`) that `waits` no longer names, while that work is open.
+   * A wait that stood before a review named it, or that another added, was
+   * never added by a record, so it stays. Returns the tasks no longer waited on.
+   */
+  private endStaleWaits(
+    ownerId: string,
+    reviewer: string,
+    waits: readonly TaskRecord[],
+  ): TaskRecord[] {
+    const graph = this.options.tasks.graph;
+    const added = new Set(
+      (this.options.tasks.get(ownerId)?.delivery?.liveValidation?.reviews ?? [])
+        .filter((entry) => entry.reviewer === reviewer)
+        .flatMap((entry) => entry.linkedWaits ?? []),
+    );
+    const ended: TaskRecord[] = [];
+    for (const id of added) {
+      if (waits.some((wait) => wait.id === id)) continue;
+      const work = this.options.tasks.get(id);
+      if (!work || TaskService.isClosed(work)) continue;
+      if (
+        graph.linksTo(ownerId).some((link) => link.fromId === id && link.type === "blocks") &&
+        graph.unlink(id, ownerId, "blocks", "crewmate")
+      )
+        ended.push(work);
+    }
+    return ended;
   }
 
   /**
@@ -1159,12 +1207,11 @@ export class ReportIntake {
     }
     const ids: string[] = [];
     for (const ref of refs) {
-      const named = this.options.tasks.resolve(ref);
-      if (!named) {
+      const target = waitTarget(this.options.tasks, ref);
+      if (!target) {
         throw new Error(unknownWaitRefusal(ref));
       }
-      // A replaced task's wait is recorded on the task carrying its work (INF-1826).
-      const record = this.options.tasks.graph.carrierOf(named.id) ?? named;
+      const { named, carrier: record } = target;
       if (record.id !== named.id && record.status === "done") {
         throw new Error(
           `Report refused: waits_on names ${named.key || named.id}, whose work moved to ${record.key || record.id}, which is already done, so nothing waits on it any more.`,
@@ -1398,16 +1445,25 @@ function reportWords(text: string): string {
   return report;
 }
 
+/** The waits a review's record added to the change it reads and the ones it ended (`recordWithWaits`). */
+type WaitLinks = { linked: string[]; ended: TaskRecord[] };
+
 /**
  * What a typed review's receipt adds for the tasks its findings wait on: the
- * change it reads now waits on them, the findings go to no one, and the
- * builder's next result returns to the reviewer.
+ * change it reads now waits on them, the findings are no fix and no
+ * question, the builder hears of each once, and its next result returns to
+ * the reviewer; and the waits an earlier record named that this one ended.
  */
-function waitsReceipt(waits: readonly TaskRecord[], linked: readonly string[]): string {
-  if (!waits.length) return "";
-  const names = waits.map((wait) => wait.key || wait.id).join(", ");
+function waitsReceipt(waits: readonly TaskRecord[], links: WaitLinks): string {
+  const names = (tasks: readonly TaskRecord[]) =>
+    tasks.map((task) => task.key || task.id).join(", ");
   // i18n-exempt: the report tool's receipt, served only to the reviewer crewmate
-  return ` ${linked.length ? "Recorded" : "Already recorded"}: the change you read waits on ${names}. The findings that wait on it still hold the change and go to neither the builder nor the captain; the builder hears when that work closes, and its report of a new version or a new result at this one returns to you.`;
+  const ended = links.ended.length
+    ? ` The change no longer waits on ${names(links.ended)}, which your earlier record named.`
+    : "";
+  if (!waits.length) return ended;
+  // i18n-exempt: the report tool's receipt, served only to the reviewer crewmate
+  return ` ${links.linked.length ? "Recorded" : "Already recorded"}: the change you read waits on ${names(waits)}. The findings that wait on it still hold the change, as no fix for the builder and no question for the captain; the builder is told once what each waits on and hears when that work closes, and its report of a new version, or of a new result or an answer at this one, returns to you.${ended}`;
 }
 
 /** The report's refusal of a waits_on entry that resolves to no task. */

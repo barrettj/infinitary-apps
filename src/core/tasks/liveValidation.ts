@@ -199,6 +199,8 @@ export function recordValidation(
     asks?: Parameters<typeof waitingCheckQuestion>[2];
     /** The task's project and branch now, which a publication approval is tied to. */
     publication?: BranchPublication;
+    /** The tasks a review's record newly made the change wait on (`ReportIntake.recordWithWaits`). */
+    linkedWaits?: string[];
   },
 ): LiveValidation {
   const state = structuredClone(previous ?? emptyValidation());
@@ -363,6 +365,7 @@ export function recordValidation(
         at: context.at,
         scenarioRevision: assigned.scenarioRevision,
         stateRevision: assigned.stateRevision ?? 0,
+        ...(context.linkedWaits?.length ? { linkedWaits: [...context.linkedWaits] } : {}),
       });
       break;
     }

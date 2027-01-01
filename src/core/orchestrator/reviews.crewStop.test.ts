@@ -189,6 +189,44 @@ describe("a stop the crew declared holds the review relay (#357)", () => {
     }
   });
 
+  // The word of a finding that waits on another task's work is a review handoff too: it waits
+  // for the start, past a turn on the first mate's words.
+  it("holds the word of a finding that waits on other work until the start", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const owner = seedTask(env.tasks, {
+        id: "owner",
+        title: "Repair the failing speech test",
+        status: "running",
+      });
+      await env.builderReports("F1 fails in the speech test the other repair owns.");
+      await env.builderReports("The maintainer decides first.", STOP);
+      expect(env.inBacklog()).toBe(true);
+      const heard = () =>
+        [
+          ...env.builder.promptCalls,
+          ...vi.mocked(env.builder.steer).mock.calls.map(([t]) => t),
+        ].filter((text) => text.includes("No fix is asked of you for it."));
+      const text = "F1 waits on the other repair.";
+      await env.specs[1]?.onReport?.(text, undefined, {
+        validation: typedReview(env.tasks, env.reviewId, {
+          code: "findings",
+          findings: [{ ...F1, waitsOn: owner.key }],
+        }),
+      });
+      await reportTurn(env.reviewer, env.reviewId, text);
+      await tick();
+      expect(heard()).toEqual([]);
+      // A turn on the first mate's words does not carry it either.
+      await env.builderReports("F1 waits for the maintainer.");
+      expect(heard()).toEqual([]);
+      await env.start();
+      await vi.waitFor(() => expect(heard()).toHaveLength(1));
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
   // The captain's choice on the reviewer's card is a review handoff too: it waits for the start
   // plain or wrapped with the pictures it carries, past a turn on the first mate's words.
   it("holds the captain's choice on the reviewer's card, pictures and all, until the start", async () => {

@@ -229,8 +229,8 @@ export const reviewFindingSchema = z.object({
    * builder cannot make at this version because that task owns its cause,
    * such as a check the project requires before a push failing in that
    * task's work. It still blocks, the change waits on that task, and the
-   * host sends it to no one (docs/delivery-rigor.md, "A finding that waits
-   * on other work").
+   * builder hears of it once, asked for no fix (docs/delivery-rigor.md, "A
+   * finding that waits on other work").
    */
   waitsOn: z.string().trim().min(1).max(64).optional(),
 });

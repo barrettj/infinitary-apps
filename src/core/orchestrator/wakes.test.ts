@@ -654,6 +654,27 @@ describe("renderWake", () => {
     );
   });
 
+  // A reviewer on a computer whose report drops a finding's waitsOn hears
+  // rules that never name it and send such a finding to the first mate.
+  it("names no finding's wait to a reviewer whose computer cannot keep it", () => {
+    for (const stage of ["reread", "card"] as const) {
+      const handoff = (noWaitsOn?: true) =>
+        renderWake({
+          facts: {
+            kind: "review-handoff",
+            from: "FI3-9",
+            head: "0123456789ab",
+            stage,
+            excerpt: "The answer leaves a finding.",
+            ...(noWaitsOn ? { noWaitsOn } : {}),
+          },
+        });
+      expect(handoff()).toContain("waitsOn");
+      expect(handoff(true)).not.toContain("waitsOn");
+      expect(handoff(true)).toContain("cannot keep that wait in a review record");
+    }
+  });
+
   /** A Firstmate lane holding one raw payload, as a build wrote it to the column. */
   function laneWith(payload: object) {
     const db = openInMemoryDatabase();

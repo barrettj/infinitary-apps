@@ -1217,10 +1217,10 @@ describe("a task that runs on a computer that runs work", () => {
 
   // A computer whose report tool drops a review finding's waitsOn would send
   // that finding to the builder as a fix (review-finding-waits-on.md), so a
-  // review there waits for its update and runs once it lists the change. A
-  // builder's turn and a review's there, with one restart, need more than
-  // this file's ten seconds.
-  it("keeps a review waiting until an older worker can keep a finding's wait", async () => {
+  // review there runs as before, with a brief that never names waitsOn and
+  // hands such a finding to the first mate. A builder's turn and a review's
+  // there need more than this file's ten seconds.
+  it("runs a review on an older worker without naming a finding's wait", async () => {
     const at = await world(undefined, {
       changes: CONTRACT_CHANGES.names.filter((name) => name !== "review-finding-waits-on"),
     });
@@ -1240,18 +1240,12 @@ describe("a task that runs on a computer that runs work", () => {
       shape: { review_of: "t-built" },
     });
     await review.started;
-    const waits =
-      "Review: website waits for Infinitary on Mac mini to be updated. It carries on once Mac mini is.";
-    // Either the review waits, or its prompt reached the older computer's model.
-    await expect
-      .poll(() => feed(home).includes(waits) || api.requests.length > requests)
-      .toBe(true);
-    expect(api.requests.length).toBe(requests);
-    expect(feed(home)).toContain(waits);
-    expect(home.supervisor.facts.laneHold(review.taskId)).toEqual({ kind: "update" });
-
-    await at.restartComputer({ changes: CONTRACT_CHANGES.names });
     await expect.poll(() => home.tasks.get(review.taskId)?.outcome).toBe("The list is clear.");
+    expect(home.supervisor.facts.laneHold(review.taskId)).toBeUndefined();
+    const served = api.requests.slice(requests).map(said).join("\n");
+    expect(served).toContain("Your verdict is the typed review record");
+    expect(served).not.toContain("waitsOn");
+    expect(served).toContain("cannot keep that wait in a review record");
   }, 30_000);
 
   // INF-2603, the captain's approved direction B: "Name the wait and settle
