@@ -58,8 +58,12 @@ const READ = { encoding: "utf8" as const, timeout: 2_000 };
 async function stateOf(pid: number): Promise<string> {
   try {
     return (await exec("/bin/ps", ["-o", "stat=", "-p", String(pid)], READ)).stdout.trim();
-  } catch {
-    return "";
+  } catch (error) {
+    const result = error as { code?: number; killed?: boolean; stdout?: string; stderr?: string };
+    if (result.code === 1 && result.stdout?.trim() === "" && result.stderr?.trim() === "")
+      return "";
+    const problem = result.killed ? "ps timed out reading" : "ps could not read";
+    throw new Error(`${problem} process ${pid}`, { cause: error });
   }
 }
 
@@ -313,9 +317,9 @@ describe("a closed task's leftover programs", () => {
       });
       await sweeps.begin("task-closed");
 
-      expect(await alive(stay)).toEqual(stay);
-      expect(await alive(end)).toEqual({});
       expect(endedPids(leftoversOf(notes[0])?.programs)).toEqual(Object.values(end).sort());
+      await world.expectSurvivors(stay);
+      expect(await alive(end)).toEqual({});
     } finally {
       world.end();
     }
@@ -332,9 +336,9 @@ describe("a closed task's leftover programs", () => {
         keeps: "keep",
       });
 
-      expect(await alive(stay)).toEqual(stay);
-      expect(await alive(end)).toEqual({});
       expect(endedPids(report.programs)).toEqual(Object.values(end).sort());
+      await world.expectSurvivors(stay);
+      expect(await alive(end)).toEqual({});
     } finally {
       world.end();
     }
@@ -569,6 +573,7 @@ const MACHINE =
  */
 class MachineWorld {
   private readonly holds: Release[] = [];
+  private readonly errors = new Map<string, string>();
   private readonly outside: string;
 
   constructor(
@@ -605,13 +610,28 @@ class MachineWorld {
     releaseAll(this.holds);
   }
 
+  async expectSurvivors(pids: Record<string, number>): Promise<void> {
+    const still = await alive(pids);
+    const errors = Object.keys(pids)
+      .filter((name) => !Object.hasOwn(still, name))
+      .map((name) => {
+        const path = this.errors.get(name);
+        const stderr = path && existsSync(path) ? readFileSync(path, "utf8").trim() : "(missing)";
+        return `${name} stderr: ${stderr || "(empty)"}`;
+      });
+    expect(still, errors.join("\n")).toEqual(pids);
+  }
+
   private async machine(name: string, diskFolder: string): Promise<number> {
     const ready = join(this.outside, `${name}.ready`);
     const pidFile = join(this.outside, `${name}.pid`);
+    // An open writable file affects whether the machine counts as shared.
+    const stderr = join(diskFolder, `${name}.stderr`);
+    this.errors.set(name, stderr);
     const held = fixtureRelease(300_000);
     this.holds.push(held);
     const script = `const fs = require("node:fs"); process.title = process.argv[1]; fs.openSync(process.argv[2], "a+"); fs.openSync(process.argv[3], "r"); fs.writeFileSync(process.argv[4], ""); ${held.wait}`;
-    const start = `(exec "$1" -e "$2" "$3" "$4" "$5" "$6" </dev/null >/dev/null 2>&1 & echo $! > "$7")`;
+    const start = `(exec "$1" -e "$2" "$3" "$4" "$5" "$6" </dev/null >/dev/null 2>"$8" & echo $! > "$7")`;
     await exec(
       "/bin/sh",
       [
@@ -625,6 +645,7 @@ class MachineWorld {
         join(this.folder, "mounted.txt"),
         ready,
         pidFile,
+        stderr,
       ],
       { cwd: this.outside, timeout: 2_000 },
     );
