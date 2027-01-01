@@ -1161,7 +1161,12 @@ that no fix is asked,
 and that once that work lands it runs the check the finding names again.
 If the cause is in its own change, it reports that,
 and the report returns to the reviewer once per verdict as an answer.
-A later verdict that keeps that wait no more, or clears the review, takes back the word while the builder has not heard it, as behind a crew stop or queued behind its turn, from the lane and that turn's queue alike (`CrewSteer.takeBack`), so the builder hears only the waits that stand.
+A later verdict that keeps that wait no more,
+or clears the review,
+takes back the word while the builder has not heard it,
+as behind a crew stop or queued behind its turn,
+from the lane and that turn's queue alike (`CrewSteer.takeBack`),
+so the builder hears only the waits that stand.
 A fix sent before the finding waited counts no more once a later record of the reviewer's kept it waiting (`repeatedFixes`),
 so when the wait is over the reviewer may send it to the builder once again at the same version.
 The builder hears when that task closes, as with any wait, and runs the check again once that work lands: it fixes none of that task's work.
@@ -1174,7 +1179,11 @@ so a computer that runs work refuses such a report before sending it,
 and the reviewer reports with no validation and asks the first mate rather than record the finding without its wait.
 A computer that runs work on an older build would drop the field from the report it sends,
 so a review there runs as before with a brief and handoffs that never name `waitsOn` (`keepsFindingWaits`, `ReviewBriefFacts.noWaitsOn`),
-each worded for the computer that takes it: the first brief when it is written (`fitBriefWaits`), a restarted review's saved brief when it is served again, its review section recognized in either words, and a brief, card or reread handoff still on the lane when it is delivered (`fitWaitWords`):
+each worded for the computer that takes it:
+the first brief when it is written (`fitBriefWaits`),
+a restarted review's saved brief when it is served again,
+its review section recognized in either words,
+and a brief or handoff still on the lane when it is delivered (`fitWaitWords`):
 they tell its reviewer to leave such a finding unrecorded,
 report with no validation and name that task and the finding to the first mate,
 and the #2120 refusal there names that way on too (`review-finding-waits-on.md`).
@@ -1189,7 +1198,10 @@ and the owner's landing that resumes the builder while the change stays held unt
 `reviews.crewStop.test.ts` holds the word taken back, behind a stop and queued behind a busy turn.
 `findingWaits.test.ts` holds a brief on the lane reworded for the other computer.
 `toolCallbacks.test.ts` and `placedReach.test.ts` hold the two older-build directions,
-and `reviews.wakes.test.ts` the whole first prompt and the card handoff worded for that computer, whether or not the change can be read, and a conversation restarted past its limit served the assignment at the head there now, whichever words its brief was minted in.
+and `reviews.wakes.test.ts` the whole first prompt and the card handoff worded for that computer,
+whether or not the change can be read,
+and a conversation restarted past its limit served the assignment at the head there now,
+whichever words its brief was minted in.
 
 ### When a change outgrows its plan
 
