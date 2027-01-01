@@ -43,8 +43,8 @@ const KOFFI = createRequire(import.meta.url).resolve("koffi");
 const started: PageStarts[] = [];
 const decoys: ChildProcess[] = [];
 /**
- * A fixture program by its number and its birth, as it read them of itself,
- * which no later program under that number shares.
+ * A fixture program by its number and its birth, which no later program
+ * under that number shares.
  */
 type Program = { pid: number; started: string; created: bigint };
 /**
@@ -57,8 +57,10 @@ afterEach(() => {
   for (const starts of started.splice(0)) starts.stopAll();
   for (const decoy of decoys.splice(0)) decoy.kill();
   // By the birth each fixture read of itself: a number Windows gave another program since is left alone.
-  for (const file of idFiles.splice(0))
-    for (const program of programsIn(file)) endWindowsRun(program.pid, program.started);
+  for (const file of idFiles.splice(0)) {
+    const program = programIn(file);
+    if (program) endWindowsRun(program.pid, program.started);
+  }
 });
 
 function startsIn(folders: string, jobs?: Pick<WindowsJobs, "lead">): PageStarts {
@@ -174,45 +176,30 @@ function writeServer(
   );
 }
 
-/** What a fixture wrote of itself, and of its launcher for the interpreter; nothing before it wrote. */
-function programsIn(file: string): Program[] {
-  const words = existsSync(file) ? readFileSync(file, "utf8").trim().split(/\s+/) : [];
-  const programs: Program[] = [];
-  for (let at = 0; at + 1 < words.length; at += 2) {
-    const pid = words[at] ?? "";
-    const created = words[at + 1] ?? "";
-    if (!/^\d+$/.test(pid) || !/^\d+$/.test(created)) continue;
-    programs.push({
-      pid: Number(pid),
-      started: windowsBirth(BigInt(created)),
-      created: BigInt(created),
-    });
-  }
-  return programs;
+/** The program a fixture wrote of itself, or none before it wrote. */
+function programIn(file: string): Program | undefined {
+  const [pid = "", created = ""] = existsSync(file)
+    ? readFileSync(file, "utf8").trim().split(" ")
+    : [];
+  if (!/^\d+$/.test(pid) || !/^\d+$/.test(created)) return undefined;
+  return { pid: Number(pid), started: windowsBirth(BigInt(created)), created: BigInt(created) };
 }
 
 /**
- * The programs a fixture wrote of itself, once it has, each running now as
+ * The program a fixture wrote of itself, once it has, running now as
  * `image` under the birth it wrote: its own, never whatever program Windows
  * holds under its number.
  */
-async function fixtures(file: string, image: string, count: number): Promise<Program[]> {
-  await expect.poll(() => programsIn(file).length, { timeout: WAIT_MS }).toBe(count);
-  const programs = programsIn(file);
-  for (const program of programs) {
-    const name = readWindowsImages()
-      ?.find((each) => each.pid === program.pid)
-      ?.name.toLowerCase();
-    // Running under its birth after its name was read: the name was its own.
-    expect(running(program), `program ${program.pid} runs as it wrote`).toBe(true);
-    expect(name).toBe(image);
-  }
-  return programs;
-}
-
 async function fixture(file: string, image: string): Promise<Program> {
-  const [program] = await fixtures(file, image, 1);
+  await expect.poll(() => programIn(file), { timeout: WAIT_MS }).toBeDefined();
+  const program = programIn(file);
   if (!program) throw new Error(`nothing wrote ${file}`);
+  const name = readWindowsImages()
+    ?.find((each) => each.pid === program.pid)
+    ?.name.toLowerCase();
+  // Running under its birth after its name was read: the name was its own.
+  expect(running(program), `program ${program.pid} runs as it wrote`).toBe(true);
+  expect(name).toBe(image);
   return program;
 }
 
@@ -399,9 +386,14 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
     const idFile = idFileFor(folders, "interpreter");
+    // Not kept for the cleanup: the interpreter reads it of another program,
+    // whoever holds its parent's number, and the launcher ends as its
+    // interpreter does.
+    const launcherFile = join(folders, "launcher.id");
     const script = join(folders, "serve.py");
     // The interpreter writes its own number and creation time, then its
-    // launcher's, whole by a rename, and ends itself once its lifetime is up.
+    // launcher's to a file of its own, each whole by a rename, and ends
+    // itself once its lifetime is up.
     writeFileSync(
       script,
       [
@@ -421,17 +413,18 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
         "    if not kernel32.GetProcessTimes(process, ctypes.byref(when), ctypes.byref(ignored), ctypes.byref(ignored), ctypes.byref(ignored)):",
         "        raise ctypes.WinError(ctypes.get_last_error())",
         "    return when.value",
+        "def write(file, words):",
+        "    with open(file + '.part', 'w') as written:",
+        "        written.write(words)",
+        "    os.replace(file + '.part', file)",
+        "write(sys.argv[2], f'{os.getpid()} {created(kernel32.GetCurrentProcess())}')",
         "launcher = kernel32.OpenProcess(0x1000, False, os.getppid())",
         "if not launcher:",
         "    raise ctypes.WinError(ctypes.get_last_error())",
         "try:",
-        "    launched = created(launcher)",
+        "    write(sys.argv[3], f'{os.getppid()} {created(launcher)}')",
         "finally:",
         "    kernel32.CloseHandle(launcher)",
-        "part = sys.argv[2] + '.part'",
-        "with open(part, 'w') as written:",
-        "    written.write(f'{os.getpid()} {created(kernel32.GetCurrentProcess())} {os.getppid()} {launched}')",
-        "os.replace(part, sys.argv[2])",
         "server = http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.SimpleHTTPRequestHandler)",
         "print('listening', flush=True)",
         "server.serve_forever()",
@@ -439,12 +432,12 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
       ].join("\n"),
     );
     const python = bashQuote(bashPath(join(venv, "Scripts", "python.exe")));
-    const command = `${python} -I ${bashQuote(bashPath(script))} ${port} ${bashQuote(bashPath(idFile))}`;
+    const command = `${python} -I ${bashQuote(bashPath(script))} ${port} ${bashQuote(bashPath(idFile))} ${bashQuote(bashPath(launcherFile))}`;
     expect((await starts.run("t1", startFor(port, command, folders), target)).kind).toBe(
       "answered",
     );
-    const [interpreter, launcher] = await fixtures(idFile, "python.exe", 2);
-    if (!interpreter || !launcher) throw new Error("the interpreter wrote no launcher");
+    const interpreter = await fixture(idFile, "python.exe");
+    const launcher = await fixture(launcherFile, "python.exe");
     // The venv's python.exe is a launcher that started the interpreter serving the page.
     expect(launcher.pid).not.toBe(interpreter.pid);
     expect(launcher.created).toBeLessThan(interpreter.created);

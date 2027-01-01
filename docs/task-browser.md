@@ -1353,8 +1353,8 @@ whether the address answered first or the start failed,
 without `taskkill /T` reaching an unrelated program that reused a PID (`docs/windows.md`,
 "Task programs under one memory ceiling").
 There a failed start whose shell left a program running keeps that program until the browser stops or the next start for the task runs;
-when the crewmate's open ran that start with no browser open, it stops as the open answers, since no browser is there to stop it (`startBeforeOpen`),
-unless that browser stopped during the crewmate's turn, when it stops at the turn's end as a running build does.
+when no browser is open as the crewmate's open answers with that failure, the program stops then, since no browser is there to stop it (`startBeforeOpen`),
+unless the task's browser stopped during the crewmate's turn, when it stops at that turn's end as a running build does.
 On other systems the host drops its record when the shell exits,
 so a stop signals only a process group whose shell it still holds and never a process-group id the system reused for an unrelated program.
 The crew's turn owner tells the task's browsers when each turn begins and wherever it goes idle, an ongoing personal turn included (`CrewTurns`, through the supervisor's `browsers.turn`).
@@ -2741,8 +2741,9 @@ a Windows start's command waiting until its shell leads its job and reading no i
 and a wait that runs out stopping its group,
 and a start whose folder is gone failing at once with the reason in its log,
 the corrected start then running;
-a build left alone when its browser stops during a turn, even by a stop of that very start as a failed open with no browser asks,
+a build left alone when its browser stops during a turn,
 kept when the browser opened again by the turn's end and stopped at the end of a turn it is still stopped at,
+and not before, though a failed open with no browser open asks to stop that very start during that turn,
 and one stopped at once with no turn running or at a close mid-turn.
 `pageStarts.windows.integration.test.ts` runs the same start on Windows in the Windows check's tests job:
 a real Node loopback listener under Git Bash,

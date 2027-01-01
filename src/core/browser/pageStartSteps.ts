@@ -111,7 +111,9 @@ export async function startBeforeOpen(input: {
   const running = starts.run(input.taskId, start, target);
   const outcome = await running;
   if (outcome.kind !== "answered") {
-    // With no browser whose stop would end it, what the failed start left stops now.
+    // With no browser open whose stop would end it, what the failed start
+    // left stops: now, or at the end of the crewmate's turn when its
+    // browser stopped during that turn (`PageStarts.stopRun`).
     if (!input.browserOpen()) starts.stopRun(input.taskId, running);
     return { refused: startWords.failed(start, outcome) };
   }

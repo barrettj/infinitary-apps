@@ -11,6 +11,7 @@ using a CPython installed on the machine, found by its folders without running a
 and what a shell that exited before its page answered left running ended with the browser and by the next start,
 though the app was three seconds slow to make the job.
 Each program it starts writes its own number and birth, as Windows keeps them, and ends itself after three minutes;
-its cleanup ends each by that birth, whatever the case's assertions found.
+its cleanup ends each by that birth, whatever the case's assertions found,
+and the virtual environment's launcher, which writes nothing of itself, ends with its interpreter.
 It runs only on Windows, in the Windows check's tests job (`.github/workflows/windows.yml`).
 Its budget is 90 s per case, for a hosted Windows machine that stalls starting Git Bash and Node.
