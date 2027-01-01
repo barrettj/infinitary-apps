@@ -249,6 +249,8 @@ describe("a page's saved start", () => {
   it("on Windows, runs its command only once its shell leads the start's job, with nothing to read", async () => {
     const folders = scratchDir("infinitary-page-starts-");
     const ran = join(folders, "ran");
+    // What the command does before it reads, so a shell with no gate shows it at once.
+    const began = join(folders, "began");
     let ranFirst: boolean | undefined;
     const starts = new PageStarts({
       folderOf: (taskId) => join(folders, taskId),
@@ -259,7 +261,7 @@ describe("a page's saved start", () => {
         // The app is slow to make the job: the command waits for it.
         lead: () => {
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-          ranFirst = existsSync(ran);
+          ranFirst = existsSync(began);
           return "win:1";
         },
         holdsAll: () => true,
@@ -271,7 +273,7 @@ describe("a page's saved start", () => {
     const port = await freePort();
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
-    const command = `read -r line; printf '[%s]' "$line" > ${JSON.stringify(ran)}; exit 3`;
+    const command = `: > ${JSON.stringify(began)}; read -r line; printf '[%s]' "$line" > ${JSON.stringify(ran)}; exit 3`;
     const outcome = await starts.run("t1", startFor(port, command, 20_000, folders), target);
     expect(ranFirst).toBe(false);
     expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
