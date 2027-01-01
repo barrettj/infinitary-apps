@@ -303,8 +303,11 @@ describe("INA-30: the captain accepts a builder's proof gaps on its reviewer's c
   it("returns the builder's report answering the click to the reviewer before its first verdict, and no other", async () => {
     const h = await reviewingGaps();
     const card = await reviewerGapCard(h);
+    // A handoff reaches an idle reviewer as a turn and a running one as a steer.
     const handoffs = () =>
-      h.reviewer.promptCalls.filter((text) => String(text).includes("Host handoff from"));
+      [...h.reviewer.promptCalls, ...h.reviewer.steer.mock.calls.map(([text]) => text)]
+        .map((text) => (typeof text === "string" ? text : JSON.stringify(text)))
+        .filter((text) => text.includes("Host handoff from"));
     const builderReports = async (words: string) => {
       await h.report(words);
       await reportTurn(h.builder, h.builderId, words);
@@ -320,13 +323,19 @@ describe("INA-30: the captain accepts a builder's proof gaps on its reviewer's c
     const answer = "The captain accepted all three gaps, so the change needs nothing more.";
     await builderReports(answer);
     await vi.waitFor(() => expect(handoffs()).toHaveLength(1));
-    expect(String(handoffs()[0])).toContain(answer);
+    expect(handoffs()[0]).toContain(answer);
 
-    // The click's one report went; the next waits for the verdict again.
+    // The click's one report went; the next waits for the verdict again,
+    // with nothing queued behind the reviewer's turn either.
+    await reportTurn(h.reviewer, h.reviewId, "Read the captain's answer; the review goes on.");
     await h.supervisor.steer.steerCrewmate(h.builderId, "Anything else?");
     await tick();
     await builderReports("Nothing else.");
+    await tick();
     expect(handoffs()).toHaveLength(1);
+    expect(
+      h.inbox.allFor(h.reviewId).filter((row) => row.facts?.kind === "review-handoff"),
+    ).toEqual([]);
   });
 
   it("keeps the card up when its review closes, and its click still records on the builder", async () => {
