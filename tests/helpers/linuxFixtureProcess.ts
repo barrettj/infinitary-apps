@@ -22,7 +22,8 @@ let pidfds: ReturnType<typeof linuxPidfds> | undefined;
 /** Keep a kernel handle to the fixture, never reopen its process number during teardown. */
 export function linuxFixtureProcess(pid: number, mark: string) {
   if (!Number.isSafeInteger(pid) || pid <= 1 || !carriesMark(pid, mark)) return undefined;
-  const calls = (pidfds ??= linuxPidfds());
+  pidfds ??= linuxPidfds();
+  const calls = pidfds;
   let fd = calls.open(pid, 0) as number;
   if (fd < 0) return undefined;
   if (!carriesMark(pid, mark)) {
