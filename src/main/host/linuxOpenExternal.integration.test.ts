@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as m from "@shared/i18n/messages.generated";
 import { afterEach, describe, expect, it } from "vitest";
+import { heldFixture } from "../../../tests/helpers/heldFixture";
 import { openExternalOnLinux } from "./linuxOpenExternal";
 
 // Intent: issue #616 (INF-9630) - on Linux, Electron's shell.openExternal
@@ -73,8 +74,8 @@ describe("openExternalOnLinux", () => {
 
   it("resolves once xdg-open stays alive past the early-exit window", async () => {
     const dir = scratchDir();
-    const pidFile = join(dir, "pid.txt");
-    const opener = writeScript(dir, "xdg-open", `echo $$ > "${pidFile}"\nsleep 30`);
+    const held = heldFixture(30_000);
+    const opener = writeScript(dir, "xdg-open", `exec ${held.command}`);
     const started = Date.now();
 
     try {
@@ -86,10 +87,7 @@ describe("openExternalOnLinux", () => {
       ).resolves.toBeUndefined();
       expect(Date.now() - started).toBeLessThan(5_000);
     } finally {
-      try {
-        const pid = Number(readFileSync(pidFile, "utf8").trim());
-        if (Number.isInteger(pid) && pid > 0) process.kill(pid, "SIGKILL");
-      } catch {}
+      held.release();
     }
   });
 });

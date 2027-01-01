@@ -4,6 +4,7 @@ import type { NearbyMacsView } from "@shared/nearbyMacs";
 import { describe, expect, it } from "vitest";
 import { claimedPort } from "../../../tests/helpers/claimedPort";
 import { standInDnsSd } from "../../../tests/helpers/dnsSdStandIn";
+import { heldFixture } from "../../../tests/helpers/heldFixture";
 import { dialHome } from "./dial";
 import { runDnsSd, runDnsSdHeld } from "./dnsSd";
 import { homeFinder } from "./findHome";
@@ -94,18 +95,24 @@ describe("Macs nearby through dns-sd", () => {
  */
 describe("a run of dns-sd that ignores its stop", () => {
   it("is ended all the same", async () => {
-    const program = standInDnsSd([], { untilStopped: true, ignoresStop: true });
+    const held = heldFixture(120_000, { ignoreTerm: true });
+    const program = standInDnsSd([], {
+      untilStopped: true,
+      ignoresStop: true,
+      waitCommand: held.command,
+    });
     const run = runDnsSd(program)(["-B", "_infinitary._tcp", "local."], {
       line: () => {},
       ended: () => {},
     });
-    await expect.poll(() => runs(program)).toHaveLength(1);
-    const [pid = 0] = runs(program);
     try {
+      await expect.poll(() => runs(program)).toHaveLength(1);
+      const [pid = 0] = runs(program);
+      await expect.poll(held.ready).toBe(true);
       run.stop();
       await expect.poll(() => alive(pid), { timeout: 4_000 }).toBe(false);
     } finally {
-      if (alive(pid)) process.kill(pid, "SIGKILL");
+      held.release();
     }
   });
 });
@@ -148,7 +155,8 @@ describe("a held run of dns-sd", () => {
  */
 describe("a connection listening for its home", () => {
   it("ends its dns-sd run when the connection closes", async () => {
-    const program = standInDnsSd([], { untilStopped: true });
+    const held = heldFixture(120_000);
+    const program = standInDnsSd([], { untilStopped: true, waitCommand: held.command });
     const own = createKeyIdentity("Firstmate device");
     const find = homeFinder(program);
     const link = new HomeLink({
@@ -165,16 +173,16 @@ describe("a connection listening for its home", () => {
         dialHome(grant, { reached, ...(signal ? { signal } : {}), ...(find ? { find } : {}) }),
       onPush: () => {},
     });
-    link.start();
-    await expect.poll(() => runs(program)).toHaveLength(1);
-    const [pid = 0] = runs(program);
     try {
+      link.start();
+      await expect.poll(() => runs(program)).toHaveLength(1);
+      const [pid = 0] = runs(program);
       expect(readFileSync(join(dirname(program), "args"), "utf8")).toContain("-B _infinitary._tcp");
       link.close();
       await expect.poll(() => alive(pid)).toBe(false);
     } finally {
-      // A run the close left behind would otherwise wait out its two minutes after the test.
-      if (alive(pid)) process.kill(pid);
+      link.close();
+      held.release();
     }
   });
 });

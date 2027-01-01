@@ -32,6 +32,7 @@ import type { ResourceObservation } from "../src/shared/resources";
 import { E2E_MAX_WORKERS } from "./e2e/lanes";
 import { MIC_PREFLIGHT } from "./e2e/micPreflight";
 import { axiBin, computerLines, declared, repoRoot, start } from "./helpers/heavyRunLine";
+import { fixtureRelease } from "./helpers/heldFixture";
 import { withoutLoadLine } from "./helpers/noLoadLine";
 import { processTable } from "./helpers/processTable";
 import { scratchDir } from "./helpers/scratchDirs";
@@ -1219,9 +1220,9 @@ function running(pid: number): boolean {
  * own, as the repeat script waits on Vitest and Vitest on its workers. Each says
  * its process number when it starts.
  */
-function selfPlacedRun() {
-  const grandchild = "console.log('grandchild ' + process.pid); setInterval(() => {}, 60000)";
-  const child = `console.log('child ' + process.pid); require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'inherit' }); setInterval(() => {}, 60000)`;
+function selfPlacedRun(wait: string) {
+  const grandchild = `console.log('grandchild ' + process.pid); ${wait}`;
+  const child = `console.log('child ' + process.pid); require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'inherit' }); ${wait}`;
   return `
 import { spawnSync } from "node:child_process";
 import { takeHeavyRunPlace } from ${JSON.stringify(module)};
@@ -1254,7 +1255,12 @@ describe("a self-placed run's place in this computer's load line", () => {
     const { line, shell, runs, groupExists } = await computerLine();
     line.observe(reading, null);
     const env = shell("repeats");
-    const run = start(process.execPath, ["--input-type=module", "-e", selfPlacedRun()], env);
+    const held = fixtureRelease(60_000);
+    const run = start(
+      process.execPath,
+      ["--input-type=module", "-e", selfPlacedRun(held.wait)],
+      env,
+    );
     try {
       // Admission and three program starts, on a computer that may be busy.
       await expect.poll(run.output, { timeout: 10_000 }).toMatch(/^grandchild \d+$/m);
@@ -1280,7 +1286,8 @@ describe("a self-placed run's place in this computer's load line", () => {
       expect(run.output()).not.toContain("runner went on");
       expect(pids.filter(running)).toEqual([]);
     } finally {
-      for (const pid of pidsOf(run.output())) if (pid && running(pid)) process.kill(pid, "SIGKILL");
+      held.release();
+      await run.exited;
     }
   });
 

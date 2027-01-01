@@ -1,13 +1,13 @@
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { shellWord } from "../../src/core/devices/shellWord";
 import { writeNodeStandIn } from "./nodeStandIn";
 import { scratchDir } from "./scratchDirs";
 
-const waitForRelease = `
-const { readFileSync, watch } = require("node:fs");
-const [, , hold, limit] = process.argv;
-function wait() {
+const waitForRelease = (hold: string, limitMs: number) => `
+(() => {
+  const { readFileSync, watch } = require("node:fs");
+  const hold = ${JSON.stringify(hold)};
   let watcher;
   try {
     watcher = watch(hold);
@@ -30,22 +30,32 @@ function wait() {
   const deadline = setTimeout(() => {
     process.exitCode = 1;
     finish();
-  }, Number(limit));
+  }, ${limitMs});
   watcher.on("change", look);
   setImmediate(() => setImmediate(look));
-}
-wait();
+})();
 `;
 
 /** The fixture child watches its own hold file, so teardown never needs a process number. */
-export function heldFixture(limitMs: number) {
+export function fixtureRelease(limitMs: number) {
   const dir = scratchDir("held-fixture-");
   const hold = join(dir, "hold");
-  const waiter = join(dir, "wait.cjs");
   writeFileSync(hold, "");
-  writeNodeStandIn(waiter, waitForRelease);
   return {
-    command: `${shellWord(waiter)} ${shellWord(hold)} ${limitMs}`,
+    dir,
+    wait: waitForRelease(hold, limitMs),
+    releaseCommand: `printf 'released\\n' >> ${shellWord(hold)}`,
     release: () => appendFileSync(hold, "released\n"),
   };
+}
+
+export function heldFixture(limitMs: number, { ignoreTerm = false } = {}) {
+  const fixture = fixtureRelease(limitMs);
+  const waiter = join(fixture.dir, "wait.cjs");
+  const ready = join(fixture.dir, "ready");
+  const trap = ignoreTerm
+    ? `process.on("SIGTERM", () => {}); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`
+    : "";
+  writeNodeStandIn(waiter, `${trap}${fixture.wait}`);
+  return { command: shellWord(waiter), ready: () => existsSync(ready), release: fixture.release };
 }

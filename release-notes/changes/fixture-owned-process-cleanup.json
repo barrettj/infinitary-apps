@@ -3,7 +3,7 @@
   "exclusions": [
     {
       "id": "fixture-owned-process-cleanup",
-      "reason": "Only the test fixtures for secret imports and container runtime questions change; app behavior is unchanged."
+      "reason": "Only test fixtures and their fallback cleanup change; app behavior is unchanged."
     }
   ]
 }

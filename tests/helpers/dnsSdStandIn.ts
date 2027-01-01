@@ -20,7 +20,13 @@ import { scratchDir } from "./scratchDirs";
  */
 export function standInDnsSd(
   macs: readonly { name: string; at: string }[],
-  options: { denied?: boolean; untilStopped?: boolean; ignoresStop?: boolean; inDir?: string } = {},
+  options: {
+    denied?: boolean;
+    untilStopped?: boolean;
+    ignoresStop?: boolean;
+    inDir?: string;
+    waitCommand?: string;
+  } = {},
 ): string {
   // `inDir` is for a run's own setup, before any worker exists to clean a scratch directory up.
   const folder = options.inDir
@@ -71,7 +77,7 @@ export function standInDnsSd(
       "  esac",
       "  ;;",
       "esac",
-      'exec sleep "$t"',
+      options.waitCommand ? `exec ${options.waitCommand}` : 'exec sleep "$t"',
       "",
     ].join("\n"),
     { mode: 0o755 },

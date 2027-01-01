@@ -1,9 +1,10 @@
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { writeMockClaudeClient } from "../../../tests/e2e/mockClaudeClient";
 import { type StubApi, startStubApi } from "../../../tests/helpers/anthropicDialect";
-import { boxedClaudeClientPid, processRunning } from "../../../tests/helpers/boxedClaudeClient";
+import { processRunning, trackBoxedClaudeClients } from "../../../tests/helpers/boxedClaudeClient";
 import { codingSpec } from "../../../tests/helpers/codingSession";
 import { manualClock } from "../../../tests/helpers/manualClock";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
@@ -44,18 +45,11 @@ afterAll(async () => {
   await Promise.all(apis.map((api) => api.close()));
 });
 
-/** Processes a case stopped: none outlives it. */
-const stopped: number[] = [];
+const clients = trackBoxedClaudeClients();
 const stores: SessionRecordStore[] = [];
 
 afterEach(async () => {
-  for (const pid of stopped.splice(0)) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
-  }
+  clients.cleanup();
   resetStoreLeasesForTest();
   await Promise.all(stores.splice(0).map((store) => store.flushed()));
 });
@@ -84,15 +78,7 @@ async function boxedClaude() {
   return { api, cwd, configDir, clock, factory };
 }
 
-/** Stops the boxed client where it is; the case's end kills it if the session did not. */
-function stopTheClient(): number {
-  const client = boxedClaudeClientPid();
-  stopped.push(client);
-  process.kill(client, "SIGSTOP");
-  return client;
-}
-
-function traceClose(name: string, client: number, stoppedAt: number): void {
+function traceClose(name: string, client: ChildProcess, stoppedAt: number): void {
   console.info(
     JSON.stringify({
       case: name,
@@ -123,7 +109,7 @@ describe("a Claude session stopped outright, with a client slow to leave", () =>
     const session = await at.factory.open(spec);
     const question = session.prompt("Which kind is this?");
     await asked;
-    const client = stopTheClient();
+    const client = clients.stop();
 
     const stoppedAt = performance.now();
     await session.abort();
@@ -148,7 +134,7 @@ describe("a Claude session stopped outright, with a client slow to leave", () =>
     // One turn answered (the stub's own "Aye."), so the client stays
     // attached at an idle boundary.
     await session.prompt("Start.");
-    const client = stopTheClient();
+    const client = clients.stop();
 
     // The dispose ends the client's input; a client still running a tick
     // later is stopped outright.

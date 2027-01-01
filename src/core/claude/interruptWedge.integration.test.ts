@@ -4,7 +4,7 @@ import type { PlacedEventRecord, PlacedSpec } from "@shared/work";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeMockClaudeClient } from "../../../tests/e2e/mockClaudeClient";
 import { type StubApi, startStubApi } from "../../../tests/helpers/anthropicDialect";
-import { boxedClaudeClientPid } from "../../../tests/helpers/boxedClaudeClient";
+import { trackBoxedClaudeClients } from "../../../tests/helpers/boxedClaudeClient";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { PlacedTasks } from "../helper/placedTasks";
 import { SessionHost } from "../helper/sessionHost";
@@ -55,17 +55,10 @@ afterAll(async () => {
 
 const stores: SessionRecordStore[] = [];
 const hosts: SessionHost[] = [];
-/** Processes a case stopped: none outlives it. */
-const stopped: number[] = [];
+const clients = trackBoxedClaudeClients();
 
 afterEach(async () => {
-  for (const pid of stopped.splice(0)) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
-  }
+  clients.cleanup();
   await Promise.all(hosts.splice(0).map((host) => host.close()));
   resetStoreLeasesForTest();
   await Promise.all(stores.splice(0).map((store) => store.flushed()));
@@ -192,9 +185,7 @@ describe("an interrupt, on the computer that runs the crewmate, when its client 
   it("answers the interrupt and ends the turn within a tick, so the close behind it is not held", async () => {
     const at = workComputer();
     await inb9UpToTheWedge(at);
-    const client = boxedClaudeClientPid();
-    stopped.push(client);
-    process.kill(client, "SIGSTOP");
+    clients.stop();
     const before = at.hand.reads();
 
     const answered: string[] = [];
@@ -224,9 +215,7 @@ describe("an interrupt, on the computer that runs the crewmate, when its client 
   it("closes the conversation for good within a tick, with no interrupt ahead of the close", async () => {
     const at = workComputer();
     await inb9UpToTheWedge(at);
-    const client = boxedClaudeClientPid();
-    stopped.push(client);
-    process.kill(client, "SIGSTOP");
+    clients.stop();
     const before = at.hand.reads();
 
     let answered = false;
@@ -246,9 +235,7 @@ describe("an interrupt, on the computer that runs the crewmate, when its client 
   it("fails the turn a bound's cut ends, with the bound's failure", async () => {
     const at = workComputer();
     await inb9UpToTheWedge(at);
-    const client = boxedClaudeClientPid();
-    stopped.push(client);
-    process.kill(client, "SIGSTOP");
+    clients.stop();
     const before = at.hand.reads();
 
     let answer: unknown;

@@ -1,10 +1,20 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTaskKeeper } from "../../scripts/build-load-supervisor";
+import { linuxFixtureProcess } from "../../tests/helpers/linuxFixtureProcess";
 import { scratchDir } from "../../tests/helpers/scratchDirs";
+import { shellWord } from "./devices/shellWord";
 import { type JobExit, JobManager } from "./jobs/jobManager";
 import { asTaskProgram, keepTaskProgramsThrough, resetTaskKeeper } from "./taskPrograms";
 
@@ -39,13 +49,42 @@ function keeperOf(pid: number): number {
 }
 
 const started: ChildProcess[] = [];
-const leftovers: number[] = [];
+const leftovers: NonNullable<ReturnType<typeof linuxFixtureProcess>>[] = [];
+let fixtureMark: string;
+
+function makeMark(): string {
+  const path = join(realpathSync(scratchDir("keeper-fixture-")), "mark");
+  writeFileSync(path, "");
+  return path;
+}
+
+function holdLeftover(pid: number) {
+  const handle = linuxFixtureProcess(pid, fixtureMark);
+  if (handle) leftovers.push(handle);
+  return handle;
+}
+
+it.runIf(process.platform === "linux")(
+  "refuses a fixture handle for a reused process number",
+  () => {
+    const stale = linuxFixtureProcess(process.pid, makeMark());
+    stale?.close();
+    expect(stale).toBeUndefined();
+  },
+);
 
 /** A shell that runs each line it is given, started as the app starts a crewmate's program, or by `starter`. */
 function crewShell(detached = true, starter: string[] = []) {
   const command = asTaskProgram("/bin/bash", ["-c", 'while read -r line; do eval "$line"; done']);
   const [file = "", ...args] = [...starter, command.file, ...command.args];
-  const child = spawn(file, args, { detached, stdio: ["pipe", "pipe", "ignore"] });
+  // The shell and its leftovers inherit a file only this test opened.
+  const mark = openSync(fixtureMark, "r");
+  let child: ChildProcess;
+  try {
+    child = spawn(file, args, { detached, stdio: ["pipe", "pipe", "ignore", mark] });
+  } finally {
+    closeSync(mark);
+  }
   started.push(child);
   const exited = once(child, "exit") as Promise<[number | null, NodeJS.Signals | null]>;
   const answer = async (line: string): Promise<string> => {
@@ -61,7 +100,7 @@ function crewShell(detached = true, starter: string[] = []) {
     /** A program whose own starter is gone, as a test runner that was stopped leaves its test. */
     leave: async () => {
       const pid = Number(await answer("p=$(sleep 300 >/dev/null 2>&1 & echo $!); echo $p"));
-      leftovers.push(pid);
+      holdLeftover(pid);
       return pid;
     },
   };
@@ -71,8 +110,7 @@ type Shell = ReturnType<typeof crewShell>;
 
 /** Stops a program until the test's end kills it. */
 async function stop(pid: number): Promise<void> {
-  leftovers.push(pid);
-  process.kill(pid, "SIGSTOP");
+  expect(holdLeftover(pid)?.signal("SIGSTOP")).toBe(true);
   await expect.poll(() => row(pid)?.state).toBe("T");
 }
 
@@ -101,10 +139,20 @@ describe.runIf(process.platform === "linux")("a crew program's keeper", () => {
       appDir: resolve(__dirname, "../.."),
     });
   });
+  beforeEach(() => {
+    fixtureMark = makeMark();
+  });
   afterEach(() => {
-    for (const child of started.splice(0)) child.kill("SIGKILL");
-    for (const pid of leftovers.splice(0))
-      if (row(pid)?.name === "sleep") process.kill(pid, "SIGKILL");
+    for (const child of started.splice(0)) {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
+    for (const handle of leftovers.splice(0)) {
+      try {
+        handle.signal("SIGKILL");
+      } finally {
+        handle.close();
+      }
+    }
   });
   afterAll(resetTaskKeeper);
 
@@ -188,7 +236,7 @@ describe.runIf(process.platform === "linux")("a crew program's keeper", () => {
       ),
     );
     const starter = parentOf(stopped);
-    leftovers.push(starter);
+    holdLeftover(starter);
     await expect.poll(() => row(starter)?.group).toBe(starter);
     await stop(stopped);
     shell.say("exit 7");
@@ -203,8 +251,9 @@ describe.runIf(process.platform === "linux")("a crew program's keeper", () => {
         `p=$(bash -c 'trap "" TERM; sleep 300 >/dev/null & echo $!; exec >/dev/null; while :; do wait; done' 2>/dev/null &); echo $p`,
       ),
     );
-    leftovers.push(pid);
+    holdLeftover(pid);
     const stubborn = parentOf(pid);
+    holdLeftover(stubborn);
     process.kill(keeperOf(stubborn), "SIGTERM");
     await new Promise((done) => setTimeout(done, 1_000));
     expect(lives(stubborn)).toBe(true);
@@ -224,14 +273,14 @@ describe.runIf(process.platform === "linux")("a crew program's keeper", () => {
         `p=$(bash -c 'trap "" TERM; echo $$; exec >/dev/null; while :; do sleep 1; done' 2>/dev/null &); echo $p`,
       ),
     );
-    leftovers.push(stubborn);
+    holdLeftover(stubborn);
     // As a Claude crewmate's next command: under the program at the stop, left two seconds after it.
     const later = Number(
       await shell.answer(
         "bash -c 'sleep 300 >/dev/null 2>&1 & echo $!; exec >/dev/null; sleep 2; :' &",
       ),
     );
-    leftovers.push(later);
+    holdLeftover(later);
     // The system counts a start in hundredths of a second: well apart, so it reads as the older.
     await new Promise((done) => setTimeout(done, 300));
     process.kill(keeperOf(stubborn), "SIGTERM");
@@ -295,13 +344,13 @@ describe.runIf(process.platform === "linux")("a crew program's keeper", () => {
       const cwd = scratchDir("infinitary-keeper-job-");
       const job = await jobs.run({
         ownerId: "795ec4ec",
-        command: "(setsid sleep 300 >/dev/null 2>&1 & echo $!); sleep 300",
+        command: `exec 3<${shellWord(fixtureMark)}; (setsid sleep 300 >/dev/null 2>&1 & echo $!); sleep 300`,
         cwd,
         capMs: 500,
       });
       if (job.kind !== "job") throw new Error("the command ended early");
       const pid = Number(job.tail);
-      leftovers.push(pid);
+      holdLeftover(pid);
       const keeper = keeperOf(pid);
       const stop = await jobs.stopOwned("795ec4ec", job.jobId);
       // The shell's group and the leftover's own.

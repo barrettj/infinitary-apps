@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { shellWord } from "../src/core/devices/joinCommand";
 import { hostEnv } from "../src/core/hostEnv";
 import { type ProcessReading, readProcesses } from "../src/core/placed/processResources";
+import { fixtureRelease, heldFixture } from "./helpers/heldFixture";
 import { scratchDir } from "./helpers/scratchDirs";
 import { stopChildTree } from "./helpers/stopChildTree";
 
@@ -18,14 +19,15 @@ it.each(["detached-keeper", "exited-shell", "adopted-keeper"])(
   "ends a %s tree, not just the direct child",
   async (mode) => {
     const folder = scratchDir("infinitary-child-tree-");
+    const held = fixtureRelease(300_000);
     const keeper = join(folder, "keeper.cjs");
     writeFileSync(
       keeper,
       `
     const {spawn} = require('node:child_process');
-    const display = spawn('sleep', ['300'], {stdio: 'ignore'});
+    const display = spawn(process.execPath, ['-e', ${JSON.stringify(held.wait)}], {stdio: 'ignore'});
     process.send(display.pid);
-    setInterval(() => {}, 1000);
+    ${held.wait}
   `,
     );
     const app = join(folder, "app.cjs");
@@ -39,7 +41,7 @@ it.each(["detached-keeper", "exited-shell", "adopted-keeper"])(
     keeper.once('message', pid => {
       process.stdout.write(JSON.stringify([process.pid, keeper.pid, pid]) + '\\n');
       keeper.disconnect(); keeper.unref();
-      ${mode === "detached-keeper" ? "setInterval(() => {}, 1000);" : "process.exit(0);"}
+      ${mode === "detached-keeper" ? held.wait : "process.exit(0);"}
     });
   `,
     );
@@ -70,14 +72,7 @@ it.each(["detached-keeper", "exited-shell", "adopted-keeper"])(
       expect(rows).not.toBeNull();
       expect(rows?.filter((row) => pids.includes(row.pid) && !row.exited)).toEqual([]);
     } finally {
-      for (const pid of [...pids, -(child.pid ?? 0)]) {
-        if (pid === 0) continue;
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          /* Already ended. */
-        }
-      }
+      held.release();
       await closed;
     }
   },
@@ -93,13 +88,14 @@ it.each(["detached-keeper", "exited-shell", "adopted-keeper"])(
 // two-second window holds at its 100 ms poll.
 it("waits for a killed child the system still lists after the kill window", async () => {
   const folder = scratchDir("infinitary-child-tree-");
+  const held = fixtureRelease(300_000);
   const app = join(folder, "app.cjs");
   writeFileSync(
     app,
     `
     process.on('SIGTERM', () => {});
     process.stdout.write('ready\\n');
-    setInterval(() => {}, 1000);
+    ${held.wait}
   `,
   );
   const child = spawn(process.execPath, [app], { cwd: folder, env: hostEnv(), detached: true });
@@ -133,11 +129,7 @@ it("waits for a killed child the system still lists after the kill window", asyn
     expect(rows).not.toBeNull();
     expect(rows?.filter((row) => row.pid === child.pid && !row.exited)).toEqual([]);
   } finally {
-    try {
-      if (child.pid) process.kill(-child.pid, "SIGKILL");
-    } catch {
-      /* Already ended. */
-    }
+    held.release();
     await closed;
   }
 }, 30_000);
@@ -148,8 +140,9 @@ it("waits for a killed child the system still lists after the kill window", asyn
 // that had not started yet.
 it("ends a program of the tree that only a later reading lists", async () => {
   const folder = scratchDir("infinitary-child-tree-");
-  const sleep = "/bin/sleep 300 >/dev/null 2>&1 &";
-  const child = spawn("/bin/sh", ["-c", `${sleep} echo $!; ${sleep} wait`], {
+  const held = heldFixture(300_000);
+  const waiter = `${held.command} >/dev/null 2>&1 &`;
+  const child = spawn("/bin/sh", ["-c", `${waiter} echo $!; ${waiter} wait`], {
     cwd: folder,
     env: hostEnv(),
     detached: true,
@@ -173,11 +166,7 @@ it("ends a program of the tree that only a later reading lists", async () => {
     expect(rows).not.toBeNull();
     expect(rows?.filter((row) => row.pid === late && !row.exited)).toEqual([]);
   } finally {
-    try {
-      if (child.pid) process.kill(-child.pid, "SIGKILL");
-    } catch {
-      /* Already ended. */
-    }
+    held.release();
     await closed;
   }
 }, 30_000);
