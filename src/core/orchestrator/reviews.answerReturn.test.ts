@@ -533,9 +533,9 @@ describe("a builder's no-commit answer to its review's findings (INF-9867)", () 
     }
   });
 
-  // INA-30's review: the captain's choice on the reviewer's card queues
-  // behind the builder's running turn, so the report that turn ends with
-  // answers the findings alone, and the next turn's report answers the choice.
+  // The captain's choice on the reviewer's card queues behind the builder's
+  // running turn, so the report that turn ends with answers the findings
+  // alone, and the next turn's report answers the choice.
   it("returns the answer of the builder's turn that took the captain's choice, after the report of the turn it queued behind", async () => {
     const env = await reviewedBuilder({ card: true, builder: fakeQueuedSteerCrewmate() });
     try {
@@ -548,6 +548,43 @@ describe("a builder's no-commit answer to its review's findings (INF-9867)", () 
       expect(env.builder.promptCalls.at(-1)).toContain("The captain chose");
       expect(env.rereads()).toHaveLength(1);
       expect(env.rereads()[0]).toContain("F1 is still open");
+      await reportTurn(env.reviewer, env.reviewId, "Read the answer to F1; no verdict yet.");
+      const answer = "The captain chose this change, so F1 stays here; nothing new committed yet.";
+      await env.specs[0]?.onReport?.(answer);
+      await reportTurn(env.builder, env.taskId, answer);
+      await vi.waitFor(() => expect(env.rereads()).toHaveLength(2));
+      expect(env.rereads()[1]).toContain(answer);
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // A report whose return is still reading the branch when the captain
+  // clicks answers only the findings; the click is the next report's to
+  // answer.
+  it("leaves the captain's choice made while a report's return reads the branch to the builder's next report", async () => {
+    const env = await reviewedBuilder({ card: true });
+    try {
+      let release: () => void = () => undefined;
+      let reading: Promise<void> | undefined = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reads = 0;
+      vi.mocked(env.workspace.taskReviewBase).mockImplementation(async () => {
+        reads += 1;
+        await reading;
+        return undefined;
+      });
+      await env.builderReports("call", "F1 is still open; nothing new committed yet.");
+      await vi.waitFor(() => expect(reads).toBeGreaterThan(0));
+      const card = env.cardStore.listOpen().find((entry) => entry.taskId === env.reviewId);
+      env.supervisor.cardActions.act(card?.id ?? "", "builder");
+      await tick();
+      reading = undefined;
+      release();
+      await vi.waitFor(() => expect(env.rereads()).toHaveLength(1));
+      expect(env.rereads()[0]).toContain("F1 is still open");
+      await vi.waitFor(() => expect(env.builder.promptCalls.at(-1)).toContain("The captain chose"));
       await reportTurn(env.reviewer, env.reviewId, "Read the answer to F1; no verdict yet.");
       const answer = "The captain chose this change, so F1 stays here; nothing new committed yet.";
       await env.specs[0]?.onReport?.(answer);
