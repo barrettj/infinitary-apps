@@ -151,11 +151,16 @@ async function reviewedBuilder(options: { card?: boolean; ask?: boolean } = {}) 
   };
   // A fix handoff starts the builder's turn; a later report needs a turn of its own.
   let inTurn = true;
-  /** One builder report of the given kind, ending its turn. */
-  const builderReports = async (kind: Exclude<Event, Verdict>, text: string) => {
+  /** One builder report of the given kind, ending its turn; a call may name what its task waits on. */
+  const builderReports = async (
+    kind: Exclude<Event, Verdict>,
+    text: string,
+    waitsOn?: string[],
+  ) => {
     if (!inTurn) await builderTurn();
     inTurn = false;
-    if (kind === "call") await specs[0]?.onReport?.(text);
+    if (kind === "call")
+      await specs[0]?.onReport?.(text, undefined, waitsOn ? { waitsOn } : undefined);
     if (kind === "ask") await specs[0]?.onReport?.(text, undefined, { needsFirstmate: text });
     if (kind === "checkBack" || kind === "checkBackAsk")
       await specs[0]?.onReport?.(text, undefined, {
@@ -1402,7 +1407,7 @@ describe("a finding whose cause another open task owns", () => {
   it("tells the builder once what each waiting finding waits on", async () => {
     const env = await reviewedBuilder();
     try {
-      const { tasks, taskId } = env;
+      const { tasks } = env;
       const owner = seedTask(tasks, {
         id: "owner",
         title: "Repair the failing speech test",
@@ -1445,13 +1450,15 @@ describe("a finding whose cause another open task owns", () => {
 
   // A reviewer that corrects the task it named, drops the wait or clears the
   // review leaves no link of its own behind to refuse the merge card, also
-  // once its wait moved on with the work; a link it did not write stays.
-  it("ends the waits the review no longer names, moved or not, and keeps the ones it did not write", async () => {
+  // once its wait moved on with the work; a link it did not write, or one
+  // the builder's report or the first mate named again since, stays.
+  it("ends the waits the review no longer names, moved or not, and keeps the ones others claim", async () => {
     const env = await reviewedBuilder();
     try {
       const { tasks, taskId, reviewId, specs, reviewer } = env;
       const open = (id: string, title: string) => seedTask(tasks, { id, title, status: "running" });
       const named = open("named", "Repair the failing speech test");
+      const alone = open("alone", "Repair the speech test's timing");
       const corrected = open("corrected", "Repair the speech test's fixture");
       const carrier = open("carrier", "Carry on the fixture repair");
       const again = open("again", "Repair the speech settings");
@@ -1470,23 +1477,28 @@ describe("a finding whose cause another open task owns", () => {
       await env.reverdict([
         { ...F1, waitsOn: named.key },
         { ...F1, id: "F3", waitsOn: before.key },
+        { ...F1, id: "F4", waitsOn: alone.key },
       ]);
-      expect(waits()).toEqual(["before", "named"]);
+      expect(waits()).toEqual(["alone", "before", "named"]);
 
-      await env.builderReports("call", "The speech test fails in the fixture repair's work.");
+      // The builder's own report says its task waits on the speech test repair too.
+      await env.builderReports(
+        "call",
+        "The speech test fails in the fixture repair's work, and this change waits on the speech test repair.",
+        [named.key || named.id],
+      );
       await env.reverdict([
         { ...F1, waitsOn: corrected.key },
         { ...F1, id: "F3", waitsOn: again.key },
       ]);
-      expect(waits()).toEqual(["again", "before", "corrected"]);
+      expect(waits()).toEqual(["again", "before", "corrected", "named"]);
 
       // The fixture repair's work moves on to another task, its wait with it,
       // and the first mate writes the settings wait again as its own.
       tasks.graph.link(corrected.id, carrier.id, "replaced-by", "firstmate");
-      tasks.graph.unlink(again.id, taskId, "blocks", "firstmate");
+      tasks.graph.link(again.id, taskId, "blocks", "firstmate");
       await tick();
-      tasks.graph.linkWaits(taskId, [again.id], "firstmate");
-      expect(waits()).toEqual(["again", "before", "carrier"]);
+      expect(waits()).toEqual(["again", "before", "carrier", "named"]);
 
       await env.builderReports("call", "The suite passed at this version.");
       await reviewTurn({ tasks, specs }, reviewer, 1, reviewId, "verdict: pass\nrisk: low", {
@@ -1495,7 +1507,7 @@ describe("a finding whose cause another open task owns", () => {
       });
       await tick();
       expect(tasks.get(taskId)?.delivery?.liveValidation?.reviews.at(-1)?.code).toBe("clear");
-      expect(waits()).toEqual(["again", "before"]);
+      expect(waits()).toEqual(["again", "before", "named"]);
     } finally {
       env.repo.dispose();
     }
@@ -1503,7 +1515,8 @@ describe("a finding whose cause another open task owns", () => {
 
   // A fix sent before its finding waited on other work goes once more when
   // that wait is over: the owner lands, and the builder's result at the same
-  // version still shows the finding.
+  // version still shows the finding, though its answer to the wait already
+  // went to the review.
   it("sends a finding again once its wait is over, and only once", async () => {
     const env = await reviewedBuilder();
     try {
@@ -1519,8 +1532,13 @@ describe("a finding whose cause another open task owns", () => {
       );
       await env.reverdict([{ ...F1, waitsOn: owner.key }]);
       expect(env.fixes()).toHaveLength(1);
-      // The builder reads what F1 waits on and, asked for no fix, ends its turn.
-      await endTurn(builder, taskId);
+      // The builder reads what F1 waits on and answers that it waits too.
+      const waiting = "F1 waits on the other repair; nothing to commit yet.";
+      await env.builderReports("call", waiting);
+      expect(env.rereads().at(-1)).toContain(waiting);
+      const rereads = env.rereads().length;
+      // The reviewer reads it and records no new verdict.
+      await endTurn(env.reviewer, env.reviewId);
 
       const turns = builder.promptCalls.length;
       tasks.close(owner.id, { status: "done", reason: "merged", actor: "captain" });
@@ -1531,7 +1549,11 @@ describe("a finding whose cause another open task owns", () => {
       await specs[0]?.onReport?.(still);
       await reportTurn(builder, taskId, still);
       await tick();
+      expect(env.rereads()).toHaveLength(rereads + 1);
       expect(env.rereads().at(-1)).toContain(still);
+      // Its next answer at that version before a new verdict is not read again.
+      await env.builderReports("call", "Nothing new at this version.");
+      expect(env.rereads()).toHaveLength(rereads + 1);
 
       await env.reverdict([F1]);
       expect(env.fixes()).toHaveLength(2);

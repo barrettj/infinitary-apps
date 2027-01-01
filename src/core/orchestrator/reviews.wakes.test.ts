@@ -709,107 +709,152 @@ describe("the reviewed tier (delivery rigor phase 2)", () => {
   // A review on a computer whose build cannot keep a finding's wait hears words that never name
   // it (docs/delivery-rigor.md, "A finding that waits on other work"). That computer's build can
   // change after the words were written: a first brief and a queued handoff are worded when they
-  // are delivered, for the computer that takes them.
-  it("words a review's first brief and queued card handoff for the computer that takes them", async () => {
-    const repo = gitRepo();
-    try {
-      const MINI = "875ece86-3e09-4c54-a108-15fafad9b31b";
-      const away = { now: false };
-      const lists = { now: false };
-      const reviewer = fakeCrewmate();
-      const there = {
-        backend: "pi" as const,
-        controlProfile: PI_CONTROL_PROFILE,
-        open: async () => reviewer,
-      };
-      const machines = {
-        computers: () => [MINI],
-        nameOf: () => "the Mac mini",
-        placeOf: () => ({ who: "the Mac mini", where: "on the Mac mini" }),
-        ready: () => !away.now,
-        // It lists every change but a finding's wait, which it lists only while `lists.now`.
-        listsChange: (_device: string, change: string) =>
-          change !== "review-finding-waits-on" || lists.now,
-        folders: (device: string, id: string) => ({
-          work: `/${device}/${id}/work`,
-          sessions: `/${device}/${id}/sessions`,
-          evidence: `/${device}/${id}/evidence`,
-        }),
-        checkedOut: async () => null,
-        revision: async () => ({ headSha: HEAD, changedFiles: ["src/meter.test.ts"] }),
-        prepare: async () => ({ cwd: repo.dir, branch: "fm/review" }),
-        sourceFile: async (device: string, id: string, name: string) => `/${device}/${id}/${name}`,
-        sourceRef: async (...args: unknown[]) => args.at(-1),
-        workStatus: async () => ({ dirty: false, unlandedCommits: 0 }),
-        install: async () => ({ outcome: "skipped", ms: 0 }),
-        // The reviewer starts there, on that computer's own factory.
-        factories: () => ({ pi: there, claude: { ...there, backend: "claude" as const } }),
-        bringBranchHome: async () => undefined,
-        signInsOf: async () => null,
-        served: async () => undefined,
-        signInWait: () => undefined,
-        accountOf: () => undefined,
-        cutOffOf: () => undefined,
-        servingAccount: () => undefined,
-        takesCheckDeclarations: () => true,
-      } as unknown as CrewMachines;
-      const builder = fakeCrewmate();
-      const { supervisor, tasks, repos, workspace, specs } = setup(builder, {
-        routedModel: { provider: "openai-codex", id: "gpt-5.5" },
-        machines,
-      });
-      const { repo: view } = await repos.setup({ kind: "adopt", path: repo.dir, name: repo.name });
-      repos.configure(view.id, { delivery: "direct-pr" });
-      const { taskId: builderId } = await supervisor.intake.commission({
-        title: "Fix the meter test",
-        intent: intentOf("fix it"),
-        repoId: view.id,
-      });
-      await tick();
-      await reportTurn(builder, builderId, BUILDER_REPORT);
-      vi.mocked(workspace.branchHead).mockResolvedValue(HEAD);
-      // Briefed while the Mac mini keeps a finding's wait; its build drops it before the first turn.
-      tasks.placement.setDevice(builderId, MINI);
-      lists.now = true;
-      const { taskId: reviewId } = await supervisor.intake.commission({
-        title: "Review",
-        intent: intentOf("fix it"),
-        shape: { review_of: builderId },
-      });
-      tasks.placement.setDevice(reviewId, MINI);
-      const older = "cannot keep that wait in a review record";
-      expect(tasks.get(reviewId)?.prompt).not.toContain(older);
-      lists.now = false;
-      await tick();
-      await vi.waitFor(() => expect(reviewer.promptCalls).toHaveLength(1));
-      expect(reviewer.promptCalls.at(-1)).toContain("Current review assignment");
-      expect(reviewer.promptCalls.at(-1)?.split("Current review assignment")[1]).toContain(older);
+  // are delivered, for the computer that takes them, also when the first turn cannot read the
+  // change there, and a restart finds the brief's review section in either words.
+  it.each([{ read: "reads the change" }, { read: "cannot read the change" }])(
+    "words a review's first brief and queued card handoff for the computer that takes them, when its first turn $read",
+    async ({ read }) => {
+      const repo = gitRepo();
+      try {
+        const MINI = "875ece86-3e09-4c54-a108-15fafad9b31b";
+        const away = { now: false };
+        const lists = { now: false };
+        const unread = { now: false };
+        const at = { head: HEAD };
+        const reviewer = fakeCrewmate();
+        // The conversation a restart opens.
+        const fresh = fakeCrewmate({
+          sessionId: "s2",
+          resume: { backend: "pi", sessionFile: "/tmp/s2.jsonl" },
+        });
+        let opens = 0;
+        const there = {
+          backend: "pi" as const,
+          controlProfile: PI_CONTROL_PROFILE,
+          open: async () => (opens++ === 0 ? reviewer : fresh),
+        };
+        const machines = {
+          computers: () => [MINI],
+          nameOf: () => "the Mac mini",
+          placeOf: () => ({ who: "the Mac mini", where: "on the Mac mini" }),
+          ready: () => !away.now,
+          // It lists every change but a finding's wait, which it lists only while `lists.now`.
+          listsChange: (_device: string, change: string) =>
+            change !== "review-finding-waits-on" || lists.now,
+          folders: (device: string, id: string) => ({
+            work: `/${device}/${id}/work`,
+            sessions: `/${device}/${id}/sessions`,
+            evidence: `/${device}/${id}/evidence`,
+          }),
+          checkedOut: async () => null,
+          revision: async () => {
+            if (unread.now) throw new Error("The change could not be read there.");
+            return { headSha: at.head, changedFiles: ["src/meter.test.ts"] };
+          },
+          prepare: async () => ({ cwd: repo.dir, branch: "fm/review" }),
+          sourceFile: async (device: string, id: string, name: string) =>
+            `/${device}/${id}/${name}`,
+          sourceRef: async (...args: unknown[]) => args.at(-1),
+          workStatus: async () => ({ dirty: false, unlandedCommits: 0 }),
+          install: async () => ({ outcome: "skipped", ms: 0 }),
+          // The reviewer starts there, on that computer's own factory.
+          factories: () => ({ pi: there, claude: { ...there, backend: "claude" as const } }),
+          bringBranchHome: async () => undefined,
+          signInsOf: async () => null,
+          served: async () => undefined,
+          signInWait: () => undefined,
+          accountOf: () => undefined,
+          cutOffOf: () => undefined,
+          servingAccount: () => undefined,
+          takesCheckDeclarations: () => true,
+        } as unknown as CrewMachines;
+        const builder = fakeCrewmate();
+        const { supervisor, tasks, repos, workspace, specs } = setup(builder, {
+          routedModel: { provider: "openai-codex", id: "gpt-5.5" },
+          machines,
+        });
+        const { repo: view } = await repos.setup({
+          kind: "adopt",
+          path: repo.dir,
+          name: repo.name,
+        });
+        repos.configure(view.id, { delivery: "direct-pr" });
+        const { taskId: builderId } = await supervisor.intake.commission({
+          title: "Fix the meter test",
+          intent: intentOf("fix it"),
+          repoId: view.id,
+        });
+        await tick();
+        await reportTurn(builder, builderId, BUILDER_REPORT);
+        vi.mocked(workspace.branchHead).mockResolvedValue(HEAD);
+        // Briefed while the Mac mini keeps a finding's wait; its build drops it before the first turn.
+        tasks.placement.setDevice(builderId, MINI);
+        lists.now = true;
+        const { taskId: reviewId } = await supervisor.intake.commission({
+          title: "Review",
+          intent: intentOf("fix it"),
+          shape: { review_of: builderId },
+        });
+        tasks.placement.setDevice(reviewId, MINI);
+        const older = "cannot keep that wait in a review record";
+        expect(tasks.get(reviewId)?.prompt).not.toContain(older);
+        lists.now = false;
+        unread.now = read === "cannot read the change";
+        await tick();
+        await vi.waitFor(() => expect(reviewer.promptCalls).toHaveLength(1));
+        // The whole first prompt: the assignment once, in the older build's words alone.
+        const first = reviewer.promptCalls.at(-1) ?? "";
+        expect(first).toContain(`at head ${HEAD} - this repository`);
+        expect(first.split(`at head ${HEAD} - this repository`)).toHaveLength(2);
+        expect(first).toContain(older);
+        expect(first).not.toContain("waitsOn");
+        if (unread.now) return;
 
-      // A card handoff queued while the Mac mini keeps waits, delivered once its build drops them.
-      lists.now = true;
-      away.now = true;
-      await reviewTurn({ tasks, specs }, reviewer, 1, reviewId, "F2 is the captain's call.", {
-        code: "findings",
-        findings: [{ ...RACY, id: "F2", action: "ask-user" as const }],
-      });
-      await tick();
-      // Each card handoff, through its rules' last words.
-      const cards = () =>
-        received(reviewer)
-          .split("Host handoff from")
-          .filter((text) => text.includes("Findings for the captain"))
-          .map((text) => text.split("then stay idle.")[0]);
-      expect(cards()).toEqual([]);
-      lists.now = false;
-      away.now = false;
-      supervisor.placedCaughtUp([builderId, reviewId]);
-      await vi.waitFor(() => expect(cards()).toHaveLength(1));
-      expect(cards()[0]).toContain(`since this computer's Infinitary ${older}`);
-      expect(cards()[0]).not.toContain("waitsOn");
-    } finally {
-      repo.dispose();
-    }
-  });
+        // A card handoff queued while the Mac mini keeps waits, delivered once its build drops them.
+        lists.now = true;
+        away.now = true;
+        await reviewTurn({ tasks, specs }, reviewer, 1, reviewId, "F2 is the captain's call.", {
+          code: "findings",
+          findings: [{ ...RACY, id: "F2", action: "ask-user" as const }],
+        });
+        await tick();
+        // Each card handoff, through its rules' last words.
+        const cards = () =>
+          received(reviewer)
+            .split("Host handoff from")
+            .filter((text) => text.includes("Findings for the captain"))
+            .map((text) => text.split("then stay idle.")[0]);
+        expect(cards()).toEqual([]);
+        lists.now = false;
+        away.now = false;
+        supervisor.placedCaughtUp([builderId, reviewId]);
+        await vi.waitFor(() => expect(cards()).toHaveLength(1));
+        expect(cards()[0]).toContain(`since this computer's Infinitary ${older}`);
+        expect(cards()[0]).not.toContain("waitsOn");
+
+        // A conversation past its limit restarts on the rest of that brief and the assignment at
+        // the head there now, though the brief's review section is in the other build's words.
+        const NEW = "89abcdef0123456789abcdef0123456789abcdef";
+        at.head = NEW;
+        vi.mocked(workspace.branchHead).mockResolvedValue(NEW);
+        reviewer.emit({
+          type: "turn_failed",
+          taskId: reviewId,
+          error: "This request exceeds the context window.",
+          contextOverflow: true,
+        });
+        reviewer.emit({ type: "turn_end", taskId: reviewId });
+        reviewer.finishPrompt();
+        await vi.waitFor(() => expect(fresh.promptCalls).toHaveLength(1));
+        const restarted = fresh.promptCalls[0] ?? "";
+        expect(restarted).toContain("Your conversation has restarted");
+        expect(restarted).toContain(`at head ${NEW} - this repository`);
+        expect(restarted).not.toContain(`at head ${HEAD} - this repository`);
+      } finally {
+        repo.dispose();
+      }
+    },
+  );
 
   // docs/routing.md: a review spawned behind the first mate's answer wakes it
   // with `asked` only when it started on another model than the one named (INF-5123).

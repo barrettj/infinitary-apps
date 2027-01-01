@@ -208,7 +208,7 @@ const CASES: WordsCases<CrewmateForgeWakeKind> = {
         },
       },
       words:
-        "Your review INF-3102 keeps this finding at 4be7c1d90a2f4be7c1d90a2f4be7c1d90a2f4be7 waiting on INF-3090 \"Repair the sign-in suite\", the open task that owns its cause:\nf1 error The unit suite fails at this head in the sign-in repair's work - auto-fix, waits on INF-3090\nNo fix is asked of you for it. It holds your change until INF-3090's work lands, and you hear when INF-3090 closes: then bring your change up to date, run the check the finding names again and report its result, which returns to your review. If the cause is in your own change and not in INF-3090's work, report that now with what shows it: your report at this version returns to your review.",
+        "Your review INF-3102 keeps this finding at 4be7c1d90a2f4be7c1d90a2f4be7c1d90a2f4be7 waiting on INF-3090 \"Repair the sign-in suite\", the open task that owns its cause:\nf1 error The unit suite fails at this head in the sign-in repair's work - auto-fix, waits on INF-3090\nNo fix is asked of you for it. It holds your change until INF-3090's work lands, and you hear when INF-3090 closes: then bring your change up to date, run the check the finding names again and report its result, which returns to your review once, at this version too, even after an earlier answer of yours went. If the cause is in your own change and not in INF-3090's work, report that now with what shows it: your report at this version returns to your review.",
     },
   ],
   "wait-moved": [

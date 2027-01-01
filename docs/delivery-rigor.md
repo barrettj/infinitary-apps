@@ -1143,8 +1143,9 @@ The record keeps each link it added with when the graph wrote it (`linkedWaits`)
 A link keeps that time when its wait moves on to the task carrying the work, by a replacement or a shipped slice's after-merge step, and the waiter's timeline names the move (`madeWaitLinks`).
 The same write ends each link this reviewer's earlier records added that still stands and that the new record no longer names, while that task is open,
 as when the reviewer corrects the task, drops the wait or clears the review.
-A link that stood before a review named it, or that anyone wrote again since, is no record's and stays,
-and so does one the change declared itself, as a baseline wait of a failed check or a merge it needs, which ending the link would clear too.
+A link that stood before a review named it, or that anyone wrote or named again since, is no record's alone and stays,
+as when the builder's own report names that wait: the graph's writer keeps when a writer named a wait whose link already stood (`TaskDelivery.waitClaims`).
+A wait the change declared itself keeps its link too, as a baseline wait of a failed check or a merge it needs, which ending the link would clear.
 The report that carries the review is taken in that same write, so a refused report leaves neither the record nor the links, and the review becomes the turn's verdict only once its report is taken.
 The finding keeps holding the change, since it blocks as any error or warning does, and the link holds its start and merge until that task closes.
 It never goes to the captain, since it is no ask-user finding,
@@ -1160,32 +1161,35 @@ that no fix is asked,
 and that once that work lands it runs the check the finding names again.
 If the cause is in its own change, it reports that,
 and the report returns to the reviewer once per verdict as an answer.
-A later verdict that keeps that wait no more, or clears the review, takes back the word while the builder has not heard it, as behind a crew stop, so the builder hears only the waits that stand.
+A later verdict that keeps that wait no more, or clears the review, takes back the word while the builder has not heard it, as behind a crew stop or queued behind its turn, from the lane and that turn's queue alike (`CrewSteer.takeBack`), so the builder hears only the waits that stand.
 A fix sent before the finding waited counts no more once a later record of the reviewer's kept it waiting (`repeatedFixes`),
 so when the wait is over the reviewer may send it to the builder once again at the same version.
 The builder hears when that task closes, as with any wait, and runs the check again once that work lands: it fixes none of that task's work.
-Its report of a new version returns to the reviewer as any new head does, and a report with a new result at the same version returns once per verdict as an answer.
+Its report of a new version returns to the reviewer as any new head does, and a report with a new result at the same version returns once per verdict as an answer,
+and once more after that task closed since the verdict, even when its answer to the wait already went (`Reviews.answerOnce`);
+the captain's turn still returns none, and a later report before a new verdict is not returned.
 The reviewer then reads the new result at that version, with the check's result the push condition names.
 A home on an older build drops the field,
 so a computer that runs work refuses such a report before sending it,
 and the reviewer reports with no validation and asks the first mate rather than record the finding without its wait.
 A computer that runs work on an older build would drop the field from the report it sends,
 so a review there runs as before with a brief and handoffs that never name `waitsOn` (`keepsFindingWaits`, `ReviewBriefFacts.noWaitsOn`),
-each worded when it is delivered for the computer that takes it (`fitWaitWords`, and a first brief whose wording no longer fits is served again as the current assignment):
+each worded for the computer that takes it: the first brief when it is written (`fitBriefWaits`), a restarted review's saved brief when it is served again, its review section recognized in either words, and a brief, card or reread handoff still on the lane when it is delivered (`fitWaitWords`):
 they tell its reviewer to leave such a finding unrecorded,
 report with no validation and name that task and the finding to the first mate,
 and the #2120 refusal there names that way on too (`review-finding-waits-on.md`).
 `reviews.answerReturn.test.ts` holds this through the host's own wiring:
 the refusals,
 a refused report that writes nothing,
-the link and the links a later record or a clear ends, moved on or not, beside the ones it keeps,
+the link and the links a later record or a clear ends, moved on or not, beside the ones it keeps, a builder's report of the same wait included,
 no card handoff and the builder's one word of each waiting finding,
-a fix sent again once its owner closed, and refused after that,
+a result after the owner closed that returns though the builder's answer to the wait went, the fix sent again, and refused after that,
 both returns,
 and the owner's landing that resumes the builder while the change stays held until the review clears the revised version.
-`reviews.crewStop.test.ts` holds the word taken back.
+`reviews.crewStop.test.ts` holds the word taken back, behind a stop and queued behind a busy turn.
+`findingWaits.test.ts` holds a brief on the lane reworded for the other computer.
 `toolCallbacks.test.ts` and `placedReach.test.ts` hold the two older-build directions,
-and `reviews.wakes.test.ts` the brief and the card handoff worded when delivered.
+and `reviews.wakes.test.ts` the whole first prompt and the card handoff worded for that computer, whether or not the change can be read, and a conversation restarted past its limit served the assignment at the head there now, whichever words its brief was minted in.
 
 ### When a change outgrows its plan
 

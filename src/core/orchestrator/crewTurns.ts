@@ -61,6 +61,7 @@ import { refusalsToStop } from "./refusalsToStop";
 import { implausibleReport } from "./reportPlausibility";
 import type { ReportSortResult } from "./reportSort";
 import { consentsClosed, filedFacts, ReportSorting } from "./reportSorting";
+import { fitBriefWaits } from "./reviewBrief";
 import { readTurnCommits } from "./turnCommits";
 import { refusedUnread, type ToldPrompt, tellAgain } from "./unreadPrompt";
 import { approvalLeftOut, boundLeftOut, endTurnLeftOut, releaseLeftOut } from "./useOnHold";
@@ -980,7 +981,13 @@ export class CrewTurns {
         const brief = this.renewals.servedBrief(task.id);
         const told = inFlight.filter((id) => {
           const row = this.core.options.inbox.get(id);
-          return brief !== undefined && row?.facts === undefined && row?.text === brief;
+          // A brief reworded for the computer that took it is still that brief (`fitWaitWords`).
+          return (
+            brief !== undefined &&
+            row?.facts === undefined &&
+            row?.text !== undefined &&
+            fitBriefWaits(row.text, true) === fitBriefWaits(brief, true)
+          );
         });
         this.core.options.inbox.ack(told);
         this.core.options.inbox.reparkUndelivered(inFlight.filter((id) => !told.includes(id)));

@@ -9,7 +9,6 @@ import type { SinceRead } from "@shared/work";
 import { appTool } from "../axi/appToolWords";
 import { OLDER_SEEDED_REF, SEEDED_REF } from "../workspace/workspaceRefs";
 import { constraintText, deliveryText, USER_WORDS_PRECEDENCE } from "./briefLines";
-import { WAIT_TO_FIRST_MATE } from "./findingWaits";
 import type { SpawnIntent } from "./intentBrief";
 import { grownFrom, type ReviewHistoryEntry, renderReviewHistory } from "./reviewHistory";
 
@@ -40,6 +39,11 @@ export const PUSH_CONDITION_OWED =
 // i18n-exempt: served to the reviewer crewmate in its brief, stays English
 export const PUSH_CONDITION_CONFIRM = pushConditionConfirm(false);
 
+/** The way on for a reviewer whose computer cannot keep a finding's wait on another task. */
+// i18n-exempt: served to the reviewer crewmate, stays English
+export const WAIT_TO_FIRST_MATE =
+  "this computer's Infinitary cannot keep that wait in a review record, so leave the review unrecorded: report with no validation, with needs_firstmate naming that task and the finding, and end your turn";
+
 /**
  * The confirm rule, by whether the reviewer's computer can keep a finding's
  * wait on another task (`ReviewBriefFacts.noWaitsOn`).
@@ -64,6 +68,18 @@ function findingWaitRule(noWaitsOn: boolean): string {
     return `and an action. When the builder cannot make an auto-fix at error or warning at this version because an open task other than this change owns its cause, ${WAIT_TO_FIRST_MATE}.`;
   // i18n-exempt: served to the reviewer crewmate in its brief, stays English
   return "an action, and waitsOn only for an auto-fix at error or warning the builder cannot make at this version because an open task other than this change owns its cause: that task's key. Such a finding still holds the change and never goes to the captain: the builder hears once what it waits on and is asked for no fix, the host links the change to that task, and the builder's report of a new head, or of a new result or an answer at this one, returns to you.";
+}
+
+/**
+ * A saved review brief worded for the computer that takes it (`keeps`,
+ * `keepsFindingWaits`): the verdict and push-condition rules written for the
+ * other build give way to this one's, whatever else the brief says, so no
+ * read of the change is needed. Words with neither wording come back as they are.
+ */
+export function fitBriefWaits(text: string, keeps: boolean): string {
+  return text
+    .replaceAll(findingWaitRule(keeps), findingWaitRule(!keeps))
+    .replaceAll(pushConditionConfirm(keeps), pushConditionConfirm(!keeps));
 }
 
 /** The push condition line for a round, by what the host does with its pass. */

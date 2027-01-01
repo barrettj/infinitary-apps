@@ -277,6 +277,51 @@ describe("a stop the crew declared holds the review relay (#357)", () => {
     }
   });
 
+  // A word queued behind a busy builder's turn is taken back from the lane and from the turn's
+  // queue alike, so no watch counts a message that will never come.
+  it("takes back a corrected wait's word queued behind a busy builder", async () => {
+    const env = await reviewedBuilder(fakeQueuedSteerCrewmate());
+    try {
+      const open = (id: string, title: string) =>
+        seedTask(env.tasks, { id, title, status: "running" });
+      const owner = open("owner", "Repair the failing speech test");
+      const corrected = open("corrected", "Repair the speech test's fixture");
+      await env.builderTurn();
+      const runtime = env.supervisor as unknown as {
+        tasks: Map<string, { queuedSteers: { inboxId: number }[] }>;
+      };
+      const queued = () => runtime.tasks.get(env.taskId)?.queuedSteers.map((s) => s.inboxId);
+      const told = () =>
+        env.inbox.allForOfKinds(env.taskId, ["finding-waits"]).map((row) => ({
+          id: row.id,
+          on: row.facts?.kind === "finding-waits" ? row.facts.dependency.key : undefined,
+        }));
+      const record = async (waitsOn: string) => {
+        const text = "The review of F1 stands.";
+        await env.specs[1]?.onReport?.(text, undefined, {
+          validation: typedReview(env.tasks, env.reviewId, {
+            code: "findings",
+            findings: [{ ...F1, waitsOn }],
+          }),
+        });
+        await reportTurn(env.reviewer, env.reviewId, text);
+        await tick();
+      };
+      await record(owner.key);
+      const [first] = told();
+      expect(first?.on).toBe(owner.key);
+      expect(queued()).toContain(first?.id);
+      await record(corrected.key);
+      const [now, ...rest] = told();
+      expect(rest).toEqual([]);
+      expect(now?.on).toBe(corrected.key);
+      expect(queued()).not.toContain(first?.id);
+      expect(queued()).toContain(now?.id);
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
   // The captain's choice on the reviewer's card is a review handoff too: it waits for the start
   // plain or wrapped with the pictures it carries, past a turn on the first mate's words.
   it("holds the captain's choice on the reviewer's card, pictures and all, until the start", async () => {

@@ -8,6 +8,7 @@ import type { TaskLink } from "../storage/taskLinkStore";
 import type { TaskRecord } from "../storage/taskRecords";
 import type { TaskService } from "../tasks/taskService";
 import { waitingFindings } from "./repeatedFixes";
+import { fitBriefWaits } from "./reviewBrief";
 
 /** A review finding's waitsOn (`review-finding-waits-on.md`). */
 export const REVIEW_FINDING_WAITS = contractChange("review-finding-waits-on");
@@ -25,11 +26,6 @@ export function keepsFindingWaits(
   if (!deviceId || deviceId === LOCAL_MACHINE_ID) return true;
   return machines?.listsChange?.(deviceId, REVIEW_FINDING_WAITS) === true;
 }
-
-/** The way on for a reviewer whose computer cannot keep a finding's wait on another task. */
-// i18n-exempt: served to the reviewer crewmate, stays English
-export const WAIT_TO_FIRST_MATE =
-  "this computer's Infinitary cannot keep that wait in a review record, so leave the review unrecorded: report with no validation, with needs_firstmate naming that task and the finding, and end your turn";
 
 /**
  * The one way a fix sent before its finding waited goes again (`repeatedFixes`),
@@ -58,11 +54,12 @@ export type LinkedWait = { task: string; at: number };
 
 /**
  * The `blocks` links into `ownerId` that a review's records wrote (`made`)
- * and that stand now: each followed through the moves that carried its wait
- * on to the task doing that work, which keep when the link was written and
- * name the move on the waiter's timeline (`TaskLinkWrites.moveWait`), and
- * matched by when it was written, so a link anyone wrote again since is not
- * one of them.
+ * and that stand now as theirs alone: each followed through the moves that
+ * carried its wait on to the task doing that work, which keep when the link
+ * was written and name the move on the waiter's timeline
+ * (`TaskLinkWrites.moveWait`), and matched by when it was written, so a link
+ * anyone wrote again since is not one of them, nor one a writer named again
+ * since, as a builder's report does (`TaskDelivery.waitClaims`).
  */
 export function madeWaitLinks(
   tasks: TaskService,
@@ -75,10 +72,13 @@ export function madeWaitLinks(
     const to = event.data?.movedTo;
     return typeof from === "string" && typeof to === "string" ? [{ at: event.at, from, to }] : [];
   });
+  const claims = tasks.get(ownerId)?.delivery?.waitClaims ?? [];
   const links = tasks.graph.linksTo(ownerId).filter((link) => link.type === "blocks");
   return made.flatMap(({ task, at }) => {
-    let id = task;
-    for (const move of moves) if (move.at >= at && move.from === id) id = move.to;
+    const path = [task];
+    for (const move of moves) if (move.at >= at && move.from === path.at(-1)) path.push(move.to);
+    if (claims.some((claim) => claim.at >= at && path.includes(claim.task))) return [];
+    const id = path.at(-1);
     const link = links.find((candidate) => candidate.fromId === id && candidate.createdAt === at);
     return link ? [link] : [];
   });
@@ -113,10 +113,11 @@ export function keptWaits(
 }
 
 /**
- * A reviewer's card and reread handoffs worded for the computer that takes
- * them, at delivery (`keeps`, `keepsFindingWaits`): its build may have
- * changed since they were queued. A row reworded keeps its place
- * (`InboxStore.revise`); one a turn already holds stays as it is.
+ * A reviewer's card and reread handoffs, and its brief when it is delivered
+ * again, worded for the computer that takes them, at delivery (`keeps`,
+ * `keepsFindingWaits`): its build may have changed since they were queued.
+ * A row reworded keeps its place (`InboxStore.revise`); one a turn already
+ * holds stays as it is.
  */
 export function fitWaitWords(
   inbox: Pick<InboxStore, "revise">,
@@ -124,6 +125,10 @@ export function fitWaitWords(
   keeps: boolean,
 ): InboxRow[] {
   return rows.map((row) => {
+    if (row.text !== undefined && !row.facts) {
+      const text = fitBriefWaits(row.text, keeps);
+      return text !== row.text && inbox.revise(row.id, text) ? { ...row, text } : row;
+    }
     const facts = row.facts;
     if (facts?.kind !== "review-handoff" || (facts.stage !== "card" && facts.stage !== "reread"))
       return row;

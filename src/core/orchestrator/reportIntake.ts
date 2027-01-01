@@ -64,7 +64,6 @@ import {
   type LinkedWait,
   madeWaitLinks,
   RESEND_AFTER_WAIT,
-  WAIT_TO_FIRST_MATE,
   waitTarget,
 } from "./findingWaits";
 import { type PersonalBriefFacts, renderFollowupBrief } from "./intentBrief";
@@ -73,6 +72,7 @@ import { READER_DATA_LABEL, readerDataAnswer, readerDataLine } from "./readerDat
 import { repeatedFixes } from "./repeatedFixes";
 import { implausibleReport } from "./reportPlausibility";
 import type { ReportSortResult } from "./reportSort";
+import { WAIT_TO_FIRST_MATE } from "./reviewBrief";
 import { carryPassedReview, taskChangeReader } from "./reviewCarry";
 import { besidesPermissions, isCaptainWord } from "./reviewHistory";
 import { planOpen, savedPlanText } from "./savedPlan";
@@ -654,12 +654,21 @@ export class ReportIntake {
       return { linked: [], ended: [] };
     }
     const ended = this.endStaleWaits(ownerId, reviewer, waits);
+    // A wait that stands already is left as it is: the review naming it
+    // again is no one else's claim on it (`TaskLinkWrites.claimWait`).
+    const standing = new Set(
+      this.options.tasks.graph
+        .linksTo(ownerId)
+        .filter((link) => link.type === "blocks")
+        .map((link) => link.fromId),
+    );
+    const fresh = waits.filter((wait) => !standing.has(wait.id));
     let linked: string[] = [];
     try {
-      if (waits.length)
+      if (fresh.length)
         linked = this.options.tasks.graph.linkWaits(
           ownerId,
-          waits.map((wait) => wait.id),
+          fresh.map((wait) => wait.id),
           "crewmate",
         );
     } catch (caught) {
@@ -684,10 +693,10 @@ export class ReportIntake {
   /**
    * Ends each link this reviewer's earlier records wrote (`madeWaitLinks`)
    * that `waits` no longer names, while that work is open. A link that
-   * stood before a review named it, or that anyone wrote again since, is no
-   * record's, and a wait the change declared itself - a baseline wait or a
-   * merge it needs - keeps its link, so each stays. Returns the tasks no
-   * longer waited on.
+   * stood before a review named it, or that anyone wrote or named again
+   * since, is no record's alone, and a wait the change declared itself - a
+   * baseline wait or a merge it needs - keeps its link, so each stays.
+   * Returns the tasks no longer waited on.
    */
   private endStaleWaits(
     ownerId: string,

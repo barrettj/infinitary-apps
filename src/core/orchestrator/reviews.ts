@@ -1111,7 +1111,8 @@ export class Reviews {
         (entry) => entry.reviewer === task.id,
       ),
     );
-    this.options.inbox.withdraw(
+    this.host.takeBack(
+      builder.id,
       this.options.inbox.allForOfKinds(builder.id, ["finding-waits"]).flatMap((row) => {
         const told = row.facts;
         if (told?.kind !== "finding-waits" || told.review !== task.key) return [];
@@ -1506,14 +1507,23 @@ export class Reviews {
   /**
    * The once name of a builder's answer returned at the version its open
    * review's findings verdict read: one per review and verdict, the verdict
-   * named by when it was recorded. None for a blocked or passed verdict, or
-   * one another review recorded.
+   * named by when it was recorded, and one more each time a task that
+   * verdict keeps a finding waiting on closes after it (`keptWaits`), so the
+   * builder's result once that work landed returns even when its earlier
+   * answer to the wait already went. None for a blocked or passed verdict,
+   * or one another review recorded.
    */
   private answerOnce(review: TaskRecord, builder: TaskRecord): string | undefined {
     const at = builder.delivery?.reviewedAt;
     if (builder.delivery?.reviewVerdict !== "findings" || !at) return undefined;
     if (this.options.tasks.graph.verdictReviewOf(builder)?.id !== review.id) return undefined;
-    return `${ANSWER_ONCE}${review.id}:${at}`;
+    const own = (builder.delivery.liveValidation?.reviews ?? []).filter(
+      (entry) => entry.reviewer === review.id,
+    );
+    const landed = keptWaits(this.options.tasks, own).flatMap(({ carrier }) =>
+      TaskService.isClosed(carrier) && (carrier.closedAt ?? 0) > at ? [carrier.closedAt ?? 0] : [],
+    );
+    return `${ANSWER_ONCE}${review.id}:${at}${landed.length ? `:${Math.max(...landed)}` : ""}`;
   }
 
   /**

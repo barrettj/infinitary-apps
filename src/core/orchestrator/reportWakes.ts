@@ -28,10 +28,11 @@ import {
   unstartedReviewWords,
 } from "./carefulReview";
 import { type CiReadingFact, ciFactWords } from "./ciFact";
-import { RESEND_AFTER_WAIT, WAIT_TO_FIRST_MATE } from "./findingWaits";
+import { RESEND_AFTER_WAIT } from "./findingWaits";
 import { type HeldMergeFact, heldMergeWords } from "./heldMergeWake";
 import { REVIEW_FIX_RULES } from "./intentBrief";
 import { withReaderDataReminder } from "./readerData";
+import { WAIT_TO_FIRST_MATE } from "./reviewBrief";
 import { grownFrom, type ReviewHistoryEntry, renderReviewHistory } from "./reviewHistory";
 import { rulePointerText, type WakeRule } from "./rulePointer";
 import type { KindWords, WakeKeyedTask, WakeTask } from "./wakes";
@@ -847,7 +848,7 @@ function handoffNext(facts: Extract<ReportFacts, { kind: "review-handoff" }>): s
 function renderFindingWaits(facts: Extract<ReportFacts, { kind: "finding-waits" }>): string {
   const { key, title } = facts.dependency;
   // i18n-exempt: served to the crewmate as its steer, stays English
-  return `Your review ${facts.review} keeps this finding at ${facts.head} waiting on ${key} "${title}", the open task that owns its cause:\n${facts.finding}\nNo fix is asked of you for it. It holds your change until ${key}'s work lands, and you hear when ${key} closes: then bring your change up to date, run the check the finding names again and report its result, which returns to your review. If the cause is in your own change and not in ${key}'s work, report that now with what shows it: your report at this version returns to your review.`;
+  return `Your review ${facts.review} keeps this finding at ${facts.head} waiting on ${key} "${title}", the open task that owns its cause:\n${facts.finding}\nNo fix is asked of you for it. It holds your change until ${key}'s work lands, and you hear when ${key} closes: then bring your change up to date, run the check the finding names again and report its result, which returns to your review once, at this version too, even after an earlier answer of yours went. If the cause is in your own change and not in ${key}'s work, report that now with what shows it: your report at this version returns to your review.`;
 }
 
 export const REPORT_WORDS: KindWords<ReportFacts> = {

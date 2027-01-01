@@ -1044,6 +1044,13 @@ export type TaskDelivery = {
    */
   reportCalls?: ReportCalls;
   /**
+   * The waits on this task a writer named again while their `blocks` link
+   * already stood, each with when it last did (`TaskLinkWrites.claimWait`):
+   * a review's record ends only a wait it wrote that nobody named since
+   * (`ReportIntake.endStaleWaits`).
+   */
+  waitClaims?: { task: string; at: number }[];
+  /**
    * The first mate's hold a turn ended, kept until a report wake naming it
    * is taken, or until the first mate holds the task again.
    */
