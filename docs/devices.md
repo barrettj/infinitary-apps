@@ -1513,7 +1513,8 @@ A destination that stays out of reach may never come back, and the old home woul
 Once it has been out of reach for `START_HERE_OFFER_MS` since the old home stopped, the move panel in the old home's Settings -> Devices offers Start my first mate here again (design skill `components/devices/DevicesTab`, "Moving your first mate").
 In a controlling window the offer names the old home instead: Start my first mate on Studio again, followed by Start it on Studio.
 It starts nothing by itself: Keep waiting has focus, and the captain must confirm after the warning that the destination may run the first mate too if it comes back.
-The confirmation reaches the old home through the move's hold, which refuses every other change, from a controlling window as well as one beside a command (`docs/connection.md`, "Holding for a move").
+The confirmation passes the move's hold from a controlling window or one beside a command (`docs/connection.md`, "Holding for a move").
+The move's own Cancel also passes the hold, but cannot cancel a move after the destination finishes stopping its work.
 The old home refuses it while the destination is back in reach or an order to it is on its way, since the destination may then be starting the first mate itself.
 When the destination comes back the wait starts over, and a step without the offer takes the button away until it has been out of reach that long again.
 `OutgoingHomeMove.startHere` then drops the mark and the window it added for itself, takes a home number one above the one the move gave (`DevicePairing.raiseHomeNumber`) and starts the first mate here with the record as it was.

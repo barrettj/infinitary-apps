@@ -9,7 +9,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { mkdir, open, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { dirname, join, sep } from "node:path";
 import { LOCAL_DOOR_FOLDER } from "@shared/connection";
@@ -150,6 +150,7 @@ export const HAND_OVER_SAVE_MS = 120_000;
 const HAND_OVER_STOP_MS = HAND_OVER_SAVE_MS + 20_000;
 // i18n-exempt: an older home shows the wire refusal as-is; a newer one translates it.
 export const WORK_STOP_CANCELLED = "The move was cancelled while the destination stopped its work.";
+// i18n-exempt: an older home shows the wire refusal as-is; a newer one translates it.
 export const WORK_STOP_TIMED_OUT = "The destination did not stop its work in time.";
 class WorkStopInterruption extends Error {
   constructor(readonly causeCode: typeof WORK_STOP_CANCELLED | typeof WORK_STOP_TIMED_OUT) {
@@ -582,7 +583,7 @@ export class IncomingHomeMove {
         if (alone) await rm(this.dirOf(move), { recursive: true, force: true });
         else {
           const marker = join(this.dirOf(move), UNDONE_FILE);
-          if (!existsSync(marker)) writePrivate(marker, "{}\n");
+          if (!(await pathExists(marker))) writePrivate(marker, "{}\n");
         }
       } catch (caught) {
         // i18n-exempt: a line of the work log, never shown
@@ -1362,9 +1363,9 @@ export class IncomingHomeMove {
       if (settled) return settled;
       signal?.throwIfAborted();
       if (!(await this.undo(order.move)).done) throw new Error(STILL_UNDOING);
-      throw undoneReason(dir);
+      throw await undoneReason(dir);
     }
-    if (await pathExists(join(dir, UNDONE_FILE))) throw undoneReason(dir);
+    if (await pathExists(join(dir, UNDONE_FILE))) throw await undoneReason(dir);
     const files = join(dir, ARRIVING_FILES);
     const linesFile = join(files, HOME_MOVE_MANIFEST_LINES);
     const manifestFile = existsSync(linesFile) ? linesFile : join(files, HOME_MOVE_MANIFEST);
@@ -1667,9 +1668,9 @@ export class IncomingHomeMove {
 }
 
 /** A re-ask after the worker restarted still hears why its shutdown did not finish. */
-function undoneReason(dir: string): Error {
+async function undoneReason(dir: string): Promise<Error> {
   try {
-    const { workStop } = JSON.parse(readFileSync(join(dir, UNDONE_FILE), "utf8")) as {
+    const { workStop } = JSON.parse(await readFile(join(dir, UNDONE_FILE), "utf8")) as {
       workStop?: unknown;
     };
     if (workStop === WORK_STOP_TIMED_OUT || workStop === WORK_STOP_CANCELLED)

@@ -740,14 +740,17 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
         handOverAttempt += 1;
         handedOver = true;
         handOverStop ??= (async () => {
+          // i18n-exempt: a step named only in the work log
           handOverStopStep = "loading conversations";
           const held = await conversations?.catch(() => undefined);
           if (held) {
+            // i18n-exempt: a step named only in the work log
             handOverStopStep = "saving conversations";
             await held.host.saveForHandOver(HAND_OVER_SAVE_MS).catch((error: unknown) => {
               // i18n-exempt: a line of the work log, never shown
               log(`could not stop the conversations here safely: ${String(error)}`);
             });
+            // i18n-exempt: a step named only in the work log
             handOverStopStep = "closing conversations";
             await held.close();
           }
@@ -783,7 +786,10 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
             if (restarts && !stopped && attempt === handOverAttempt && handOverStop === closing)
               endAfterAnswer("restarted");
           })
-          .catch((error: unknown) => log(`could not restart the work service: ${String(error)}`));
+          .catch((error: unknown) => {
+            // i18n-exempt: a line of the work log, never shown
+            log(`could not restart the work service: ${String(error)}`);
+          });
       },
       finished: () => endHandedOver(),
     },
