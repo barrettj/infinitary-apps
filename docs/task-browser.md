@@ -1602,7 +1602,10 @@ The card names the site and why in its body, and carries exactly one action whos
 The supervisor refuses in words a request whose site is not the one its browser shows, one with no open browser, one while the captain already holds it, one on a merge card, and an open-browser action with no request; the first mate's card lint refuses that action outright.
 
 Before the card goes up, `BrowserControl.requestHelp` marks the browser `waiting`, so the crewmate's next commands refuse, lets the running one finish, and writes one timeline line, `asked you to take over its browser at <site>`.
-A card the supervisor refuses after that pause, such as by the one-question rule read again as it goes up, takes the request back as a withdrawal does (`CardBrowserActions.giveBack`), since the captain never sees it.
+A card the supervisor refuses after that pause,
+such as by the one-question rule read again as it goes up,
+takes the request back as a withdrawal does (`CardBrowserActions.giveBack`),
+since the captain never sees it.
 A request that was already waiting before the card, or one whose card of the task is up, stays as it is, and so does a browser the captain took meanwhile.
 The card's live attachment carries `handoff`,
 and its strip is drawn as attention,
