@@ -125,7 +125,6 @@ describe("Automation on an integration's event", () => {
     await tick();
     arrive(["a", "First"]);
     await tick();
-    // The run as it fired: none of its events joined it later.
     const [fired] = scheduler.history(record.id);
     if (!fired) throw new Error("the run was not recorded");
     expect(foldedEvents(scheduler.run(record.id, fired.id)?.events)).toEqual({ folded: 0 });
@@ -139,7 +138,6 @@ describe("Automation on an integration's event", () => {
     const runs = scheduler.history(record.id);
     expect(runs).toHaveLength(1);
     expect(runs[0]?.catchUp).toBe(false);
-    // The same run, its times kept, counts the two that joined it apart from missed times.
     const folded = scheduler.run(record.id, fired.id);
     expect(folded).toMatchObject({
       plannedAt: fired.plannedAt,
@@ -205,7 +203,6 @@ describe("Automation on an integration's event", () => {
       plannedAt: waiting.plannedAt,
       firedAt: waiting.firedAt,
     });
-    // A run id binds to its own rule.
     expect(scheduler.run("another-rule", waiting.id)).toBeUndefined();
   });
 

@@ -119,7 +119,6 @@ test("a rule saved by keys fires once for three items that arrive together", asy
   await expect.poll(() => seen.turns.length, { timeout: 30_000 }).toBe(1);
   const asked = `Sort these by urgency: ${eventsWords(ITEMS)}`;
   expect(seen.turns[0]).toContain(asked);
-  // The wake names the run it delivers and its exact time, as the run's record keeps them.
   const fired = readSavedData(
     userDataDir,
     (db) =>

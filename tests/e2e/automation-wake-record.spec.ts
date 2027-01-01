@@ -201,7 +201,6 @@ test("a scheduled wake names its run and exact times, and the run's record answe
     );
     const readOf = (run: number) => reads.find((read) => read.id === run);
 
-    // A clock rule on time: its planned and fired times, nothing folded in.
     const onTimeWake = wakeOf(served, onTime.id);
     expect(onTimeWake).toMatchObject({
       planned: iso(onTimePlanned),
@@ -217,7 +216,6 @@ test("a scheduled wake names its run and exact times, and the run's record answe
       delivery: "waiting",
     });
 
-    // A clock rule whose next occurrence folded in: its first times, one more.
     const foldedWake = wakeOf(served, folded.id);
     expect(foldedWake).toMatchObject({
       planned: iso(foldedPlanned),
@@ -232,7 +230,6 @@ test("a scheduled wake names its run and exact times, and the run's record answe
       delivery: "waiting",
     });
 
-    // An event rule's run as it fired: its fired time, none folded in.
     const freshWake = wakeOf(served, freshEvents.id);
     expect(freshWake).toMatchObject({ planned: undefined, fired: iso(freshEventsAt) });
     expect(freshWake.foldedIn).toBe(false);
@@ -246,8 +243,6 @@ test("a scheduled wake names its run and exact times, and the run's record answe
       delivery: "waiting",
     });
 
-    // An event rule's run another event joined while it waited: its first
-    // fired time, and its record counts the one that folded in.
     const foldedEventsWake = wakeOf(served, foldedEvents.id);
     expect(foldedEventsWake).toMatchObject({ planned: undefined, fired: iso(foldedEventsAt) });
     expect(foldedEventsWake.foldedIn).toBe(true);
@@ -283,7 +278,6 @@ test("a scheduled wake names its run and exact times, and the run's record answe
     const wakes = [onTimeWake, foldedWake, freshWake, foldedEventsWake, unmarkedWake];
     expect(wakes.map((wake) => wake.run)).toEqual(rules.map((rule) => delivered(rule.id)[0]?.id));
 
-    // The turn that read them ends clean, and each delivery is handled.
     await expect
       .poll(() => rules.flatMap((rule) => delivered(rule.id).map((run) => run.delivery)), {
         timeout: 60_000,

@@ -321,7 +321,6 @@ describe("Scheduler (R3)", () => {
     scheduler.tick(record.nextFire - 1000);
     expect(fired).toEqual([]);
     scheduler.tick(record.nextFire + 1000);
-    // The wake names its run and that run's exact times, as its record keeps them.
     const [run] = store.runs(record.id);
     expect(run).toMatchObject({ plannedAt: record.nextFire, firedAt: record.nextFire + 1000 });
     expect(fired).toEqual([
