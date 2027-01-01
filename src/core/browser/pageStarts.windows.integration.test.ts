@@ -1,11 +1,11 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { processRoots } from "../placed/processRoots";
-import { readWindowsTable, windowsJobs } from "../placed/windowsProcesses";
+import { readWindowsImages, readWindowsTable, windowsJobs } from "../placed/windowsProcesses";
 import { answerTarget, probeLoopback } from "./pageAnswers";
 import { PAGE_START_LOG, type PageStart, PageStarts } from "./pageStarts";
 
@@ -14,7 +14,9 @@ import { PAGE_START_LOG, type PageStart, PageStarts } from "./pageStarts";
  * again"): its Node loopback listener started through `open --start` leads a
  * Windows job of its own. Stopping the task's browser stops it at once, or at
  * the end of a crewmate's turn when one is running, including after the shell
- * that started it exits, without taskkill /T's stale PID tree.
+ * that started it exits, without taskkill /T's stale PID tree. That ends the
+ * real interpreter a virtual environment's python.exe starts, and what a
+ * shell that exited before its page answered left running.
  */
 
 // A hosted Windows machine at times stalls every program it starts by seconds;
@@ -97,6 +99,48 @@ function writeServer(
 
 function alive(pid: number): boolean {
   return readWindowsTable()?.some((row) => row.pid === pid && !row.exited) ?? false;
+}
+
+/** A Node program that writes its own PID to `pidFile` and runs until it is ended. */
+function writeIdle(folders: string, name: string, pidFile: string): string {
+  const script = join(folders, `${name}.cjs`);
+  writeFileSync(
+    script,
+    `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
+  );
+  return bashPath(script);
+}
+
+/** The process number a program wrote, once it has written it. */
+async function pidIn(file: string): Promise<number> {
+  await expect
+    .poll(() => existsSync(file) && readFileSync(file, "utf8") !== "", {
+      timeout: WAIT_MS,
+    })
+    .toBe(true);
+  return Number(readFileSync(file, "utf8"));
+}
+
+/**
+ * A CPython 3 on the search path, by the launcher Python's installer adds
+ * or by `python`; the Microsoft Store's stand-in that only opens the Store
+ * exits non-zero and is passed over.
+ */
+function findPython(): string {
+  for (const [file, args] of [
+    ["py", ["-3"]],
+    ["python", []],
+  ] as const) {
+    const found = spawnSync(file, [...args, "-c", "import sys; print(sys.executable)"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: WAIT_MS,
+    });
+    if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
+  }
+  throw new Error(
+    "This case needs a CPython 3 on the search path, as GitHub's hosted Windows has.",
+  );
 }
 
 describe.skipIf(!windows)("a page start's Windows job", () => {
@@ -225,5 +269,104 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     await expect
       .poll(() => windowsJobs.started(rootPid ?? 0), { timeout: WAIT_MS })
       .toBeUndefined();
+  });
+  it("ends the real interpreter a virtual environment's python.exe starts when its browser stops", async () => {
+    const folders = scratchDir("infinitary-page-starts-win-");
+    const venv = join(folders, "venv");
+    const made = spawnSync(findPython(), ["-m", "venv", "--without-pip", venv], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: WAIT_MS,
+    });
+    expect(made.status, made.stderr).toBe(0);
+    const starts = startsIn(folders);
+    const port = await freePort();
+    const target = answerTarget(`http://127.0.0.1:${port}/`);
+    if (!target) throw new Error("no target");
+    const pidFile = join(folders, "interpreter.pid");
+    const script = join(folders, "serve.py");
+    writeFileSync(
+      script,
+      [
+        "import http.server, os, sys",
+        "server = http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.SimpleHTTPRequestHandler)",
+        "open(sys.argv[2], 'w').write(f'{os.getpid()} {os.getppid()}')",
+        "print('listening', flush=True)",
+        "server.serve_forever()",
+        "",
+      ].join("\n"),
+    );
+    const python = bashQuote(bashPath(join(venv, "Scripts", "python.exe")));
+    const command = `${python} -I ${bashQuote(bashPath(script))} ${port} ${bashQuote(bashPath(pidFile))}`;
+    expect((await starts.run("t1", startFor(port, command, folders), target)).kind).toBe(
+      "answered",
+    );
+    await expect
+      .poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").includes(" "), {
+        timeout: WAIT_MS,
+      })
+      .toBe(true);
+    const [interpreter = 0, launcher = 0] = readFileSync(pidFile, "utf8").split(" ").map(Number);
+    serverPids.push(interpreter, launcher);
+    // The venv's python.exe is a launcher that started the interpreter serving the page.
+    expect(launcher).not.toBe(interpreter);
+    expect(alive(interpreter)).toBe(true);
+    expect(
+      readWindowsImages()
+        ?.find((image) => image.pid === launcher)
+        ?.name.toLowerCase(),
+    ).toBe("python.exe");
+    const decoy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    decoys.push(decoy);
+    await expect.poll(() => alive(decoy.pid ?? 0), { timeout: WAIT_MS }).toBe(true);
+    starts.stopWithBrowser("t1");
+    await expect.poll(() => probeLoopback("127.0.0.1", port), { timeout: WAIT_MS }).toBe("refused");
+    await expect.poll(() => alive(interpreter), { timeout: WAIT_MS }).toBe(false);
+    await expect.poll(() => alive(launcher), { timeout: WAIT_MS }).toBe(false);
+    expect(alive(decoy.pid ?? 0)).toBe(true);
+  });
+
+  it("ends what a start's shell left running after it exited before its page answered", async () => {
+    const folders = scratchDir("infinitary-page-starts-win-");
+    const starts = startsIn(folders);
+    const port = await freePort();
+    const target = answerTarget(`http://127.0.0.1:${port}/`);
+    if (!target) throw new Error("no target");
+    const node = bashQuote(bashPath(process.execPath));
+    const leftFile = join(folders, "left.pid");
+    const left = `${node} ${bashQuote(writeIdle(folders, "left", leftFile))} & exit 3`;
+    expect(await starts.run("t1", startFor(port, left, folders), target)).toMatchObject({
+      kind: "failed",
+      exit: 3,
+    });
+    expect(starts.starting("t1")).toBe(false);
+    const leftPid = await pidIn(leftFile);
+    serverPids.push(leftPid);
+    // What the failed start left runs on until its browser stops, then goes.
+    expect(alive(leftPid)).toBe(true);
+    starts.stopWithBrowser("t1");
+    await expect.poll(() => alive(leftPid), { timeout: WAIT_MS }).toBe(false);
+    // Another such start fails, and the next start for the page runs afresh,
+    // rather than answering with that failure, and ends what it left.
+    const againFile = join(folders, "again.pid");
+    const again = `${node} ${bashQuote(writeIdle(folders, "again", againFile))} & exit 4`;
+    expect(await starts.run("t1", startFor(port, again, folders), target)).toMatchObject({
+      kind: "failed",
+      exit: 4,
+    });
+    const againPid = await pidIn(againFile);
+    serverPids.push(againPid);
+    expect(alive(againPid)).toBe(true);
+    const page = join(folders, "page.txt");
+    const serverFile = join(folders, "server.pid");
+    writeFileSync(page, "ok");
+    const server = writeServer(folders, port, page, serverFile);
+    const serve = `${node} ${bashQuote(server)}`;
+    expect((await starts.run("t1", startFor(port, serve, folders), target)).kind).toBe("answered");
+    serverPids.push(await pidIn(serverFile));
+    await expect.poll(() => alive(againPid), { timeout: WAIT_MS }).toBe(false);
   });
 });

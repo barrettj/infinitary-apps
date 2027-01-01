@@ -1346,9 +1346,12 @@ When the program exits before the address answers, or the wait runs out (the hos
 A build the host started stops when its task's browser stops, for any reason (the captain's Stop browser, the crewmate's stop, or 30 minutes unused), unless a turn of its crewmate is running: then it is left alone, and it stops at that turn's end if the browser is still stopped (`PageStarts.stopWithBrowser`, `PageStarts.turn`).
 On Windows the build leads a Windows job of its own,
 so that stop ends exactly the programs it started,
+a virtual environment's `python.exe` and the interpreter it starts among them,
 even after the shell that started them exited,
+whether the address answered first or the start failed,
 without `taskkill /T` reaching an unrelated program that reused a PID (`docs/windows.md`,
 "Task programs under one memory ceiling").
+There a failed start whose shell left a program running keeps that program until the browser stops or the next start for the task runs.
 On other systems the host drops its record when the shell exits,
 so a stop signals only a process group whose shell it still holds and never a process-group id the system reused for an unrelated program.
 The crew's turn owner tells the task's browsers when each turn begins and wherever it goes idle, an ongoing personal turn included (`CrewTurns`, through the supervisor's `browsers.turn`).
@@ -2720,7 +2723,10 @@ a real Node loopback listener under Git Bash,
 its Windows job and Windows' own process table,
 a stop during a crewmate's turn leaving the listener until the turn ends and then ending only that job,
 a shell exiting before the turn ends and the listening job still ending at the turn's end,
-and a listener still ended after its shell exits.
+a listener still ended after its shell exits,
+a virtual environment's `python.exe` and the real interpreter it starts both ended with the browser,
+and what a shell that exited before its page answered left running ended with the browser and by the next start,
+which runs afresh.
 `browsers.starts.integration.test.ts` runs a start on a computer that runs work, heard at the home: the crewmate's open running it there, the captain's Stop browser stopping it, Try it starting it again with the home's view reading it as starting, a stop during the crewmate's turn at the home leaving the build until that turn ends, a turn's end reaching that computer after the home forgot the turn and when it comes back in reach, the home reading that a page served there has no saved start, and a start that fails reaching the crewmate's wake at the home with its exit code.
 `tests/e2e/task-browser-start.spec.ts` has a crewmate open its build's page with `--start` while nothing answers, the captain's Stop browser stop the build, and the captain's Try it start it again by keys, the view saying Infinitary is starting it until the page loads, with no wake reaching the crewmate.
 `cardActions.browser.test.ts` holds the `page-unanswered` wake,

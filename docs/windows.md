@@ -306,7 +306,10 @@ It runs `src/core/placed/loadCancel.windows.integration.test.ts` too, which canc
 It runs `src/core/browser/pageStarts.windows.integration.test.ts` too,
 which keeps a task page's Node listener started by `--start` serving through a crewmate's turn when its browser stops during the turn,
 then ends its job at the turn's end,
-and also ends it after its shell exits ([task browser](task-browser.md),
+and also ends it after its shell exits,
+the real interpreter a virtual environment's `python.exe` starts,
+from a CPython on the machine's search path,
+and what a shell that exited before its page answered left running ([task browser](task-browser.md),
 "Starting a page again").
 Every job first unpacks Git for Windows' portable build,
 pinned by its SHA-256,

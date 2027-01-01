@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "id": "page-start-stops-venv-interpreter",
+      "kind": "fix",
+      "area": "tasks",
+      "title": "Stopping a task's browser on a Windows PC stops everything its page's start left running",
+      "body": "On a Windows PC, stopping a task's browser now also stops what a page's start left running after its shell exited before the page answered. A Python virtual environment's server stops completely too, including the real interpreter its python.exe starts.",
+      "noPicture": "No screen changes: the browser and its page look the same while the programs underneath stop.",
+      "noDocsSite": "The app's task-browser guide is updated; no docs-site page describes saved page starts.",
+      "provenance": { "origin": "change" }
+    }
+  ],
+  "exclusions": []
+}

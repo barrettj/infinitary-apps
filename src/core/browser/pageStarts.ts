@@ -75,6 +75,8 @@ type Running = {
   stopped: boolean;
   /** Its address answered: the program runs on, and no one waits for it. */
   answered: boolean;
+  /** Its shell exited while the host kept its record, as on Windows (`run`). */
+  exited: boolean;
 };
 
 /** How often the host tries the address while a start runs. */
@@ -139,19 +141,21 @@ export class PageStarts {
   /** Whether a start the host began for this task still runs and waits for its answer. */
   starting(taskId: string): boolean {
     const run = this.running.get(taskId);
-    return run !== undefined && !run.stopped && !run.answered;
+    return run !== undefined && !run.stopped && !run.answered && !run.exited;
   }
 
   /**
    * Run a task's start and wait until its address answers, its program
    * exits first, or its wait runs out. One start runs for each task at a
    * time: a second call while one waits shares its outcome. A program that
-   * answered keeps running until the host stops it (`stop`).
+   * answered keeps running until the host stops it (`stop`), and on Windows
+   * so does what a start whose shell exited first left in its job.
    */
   run(taskId: string, start: PageStart, target: AnswerTarget): Promise<StartOutcome> {
     const current = this.running.get(taskId);
-    // One that waits is shared; one that answered and no longer does is started again.
-    if (current && !current.answered && current.origin === start.origin) return current.outcome;
+    // One that waits is shared; one that answered or exited, and no longer waits, is started again.
+    if (current && !current.answered && !current.exited && current.origin === start.origin)
+      return current.outcome;
     if (current) this.stop(taskId);
     const folder = this.options.folderOf(taskId);
     const log = folder ? join(folder, PAGE_START_LOG) : undefined;
@@ -202,6 +206,7 @@ export class PageStarts {
       origin: start.origin,
       stopped: false,
       answered: false,
+      exited: false,
       outcome: Promise.resolve({ kind: "stopped" }),
       settle: () => undefined,
     };
@@ -219,13 +224,14 @@ export class PageStarts {
       const ended = (code: number | null, error?: Error) => {
         release();
         if (error) writeLog(log, `${error.message}\n`);
-        // On Windows an answered program keeps its record and job until the
-        // host stops it: the shell may exit while the listener it left still
-        // serves, and the job's birth keeps a reused PID out of it. Elsewhere
-        // the record goes on shell exit, so a later stop never signals a
-        // recycled process-group id.
-        if (run.windows && run.answered && !run.stopped) return;
-        if (this.running.get(taskId) === run) this.running.delete(taskId);
+        // On Windows a start keeps its record and job until the host stops
+        // it, whether its address answered or its shell exited first: the
+        // shell may exit while a program it left still runs, and the job's
+        // birth keeps a reused PID out of it. Elsewhere the record goes on
+        // shell exit, so a later stop never signals a recycled process-group id.
+        if (run.windows && !run.stopped && (run.answered || run.led !== undefined))
+          run.exited = true;
+        else if (this.running.get(taskId) === run) this.running.delete(taskId);
         settle(run.stopped ? { kind: "stopped" } : { kind: "failed", exit: code, log });
       };
       child.once("error", (error) => ended(null, error));
