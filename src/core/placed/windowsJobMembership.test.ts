@@ -20,7 +20,9 @@ const native = {
     const snapshot = [leader, member, reused, unreadable, gone];
     buffer.writeUInt32LE(snapshot.length, 0);
     buffer.writeUInt32LE(snapshot.length, 4);
-    snapshot.forEach((pid, index) => buffer.writeBigUInt64LE(BigInt(pid), 8 + index * 8));
+    snapshot.forEach((pid, index) => {
+      buffer.writeBigUInt64LE(BigInt(pid), 8 + index * 8);
+    });
     return 1;
   }),
   OpenProcess: vi.fn((_access: number, _inherit: number, pid: number) =>
