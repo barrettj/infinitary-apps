@@ -714,7 +714,10 @@ describe("INA-30: a reviewer's gap card is checked as the builder's own", () => 
       title: "Sign in to the gateway console?",
       body: "<p>The console needs your account to show the model list.</p>",
       browserHandoff,
-      actions: [{ ...signIn, default: true }, { id: "later", label: "Leave it waiting" }],
+      actions: [
+        { ...signIn, default: true },
+        { id: "later", label: "Leave it waiting" },
+      ],
     });
     await vi.waitFor(() => expect(browsers.requestHelp).toHaveBeenCalledTimes(1));
     letGo();
