@@ -94,6 +94,15 @@ const ANSWER_POLL_MS = 250;
 // i18n-exempt: a shell line the app runs, never shown to a person.
 const WINDOWS_GATE = "IFS= read -r _ || exit 125; exec </dev/null";
 
+/**
+ * What in the environment bash runs before a script's first line, and so
+ * before `WINDOWS_GATE`: its startup file, exported functions, which can
+ * take the names of the gate's own builtins, and options that can trace
+ * through a prompt's commands. The gate's shell starts without them, and
+ * the command's own shell, started once the gate opens, has them back.
+ */
+const EARLY_BASH = /^(BASH_ENV|BASHOPTS|SHELLOPTS)$|^BASH_FUNC_/;
+
 /** Why a Windows start ran nothing, in its log, which the crewmate reads. */
 // i18n-exempt: a log line served to the crewmate, never shown to a person.
 const UNHELD =
@@ -110,8 +119,8 @@ export type PageStartsOptions = {
   inside?: (taskId: string) => Promise<InsideLoopback | undefined>;
   /** The system it runs on (tests); absent reads this computer's. */
   platform?: NodeJS.Platform;
-  /** Where a start's shell leads its Windows job (tests); absent, the app's own. */
-  jobs?: Pick<WindowsJobs, "lead" | "holdsAll">;
+  /** Where a start's shell leads its Windows job, and ends it (tests); absent, the app's own. */
+  jobs?: Pick<WindowsJobs, "lead" | "holdsAll" | "end">;
 };
 
 export class PageStarts {
@@ -191,12 +200,15 @@ export class PageStarts {
       // Below the window's priority, first for the system's out-of-memory
       // killer on Linux, in a process group of its own, with the person's
       // environment and the folder the crewmate saved it in.
+      const env = hostEnv();
+      const early = windows ? Object.keys(env).filter((name) => EARLY_BASH.test(name)) : [];
       // Windows starts no script by its name, so past the gate its Git Bash runs the one that goes inside.
       const inside =
         windows && enter
           ? `exec "$BASH" ${shellQuote(enter)} -c ${shellQuote(start.command)}`
           : start.command;
-      const script = windows ? `${WINDOWS_GATE}\n${inside}` : start.command;
+      const script = windows ? `${WINDOWS_GATE}\n${afterGate(inside, env, early)}` : start.command;
+      for (const name of early) delete env[name];
       const qos = atUtilityQos(sh, ["-c", script]);
       const command = asTaskProgram(qos.file, qos.args, platform, {
         owner: taskId,
@@ -205,7 +217,7 @@ export class PageStarts {
       try {
         child = spawn(command.file, command.args, {
           cwd: start.folder,
-          env: hostEnv(),
+          env,
           detached: true,
           windowsHide: true,
           stdio: [windows ? "pipe" : "ignore", fd, fd],
@@ -220,7 +232,7 @@ export class PageStarts {
     const release = child.pid ? processRoots.add(child.pid, taskId, true) : () => undefined;
     // On Windows a job ends exactly the programs this start launched, even
     // after the shell itself exited, without taskkill /T's stale PID tree (#2088).
-    const jobs = this.options.jobs ?? windowsJobs;
+    const jobs = this.jobs;
     const led = windows && child.pid ? jobs.lead(child.pid) : undefined;
     // Only once that job holds the shell and all it started does the command
     // run (`WINDOWS_GATE`). Where Windows holds less, a stop could not end
@@ -297,7 +309,16 @@ export class PageStarts {
     run.stopped = true;
     this.running.delete(taskId);
     run.settle({ kind: "stopped" });
-    killGroup(run, signal);
+    // On Windows only through what the app holds: the start's job, or else its
+    // shell's own handle, never a number another program may hold by now. A
+    // shell the gate refused exits at the end of its input.
+    const pid = run.child.pid;
+    if (!run.windows) killGroup(run, signal);
+    else if (run.led === undefined || !pid || !this.jobs.end(pid, run.led)) run.child.kill(signal);
+  }
+
+  private get jobs(): Pick<WindowsJobs, "lead" | "holdsAll" | "end"> {
+    return this.options.jobs ?? windowsJobs;
   }
 
   /**
@@ -350,6 +371,17 @@ export class PageStarts {
   stopAll(): void {
     for (const taskId of [...this.running.keys()]) this.stop(taskId, "SIGKILL");
   }
+}
+
+/**
+ * The command the gate lets run: where the environment held what bash runs
+ * first (`EARLY_BASH`), in a shell of its own that has it back.
+ */
+function afterGate(command: string, env: NodeJS.ProcessEnv, early: readonly string[]): string {
+  if (early.length === 0) return command;
+  const given = early.map((name) => shellQuote(`${name}=${env[name] ?? ""}`)).join(" ");
+  // i18n-exempt: a shell line the app runs, never shown to a person.
+  return `exec /usr/bin/env ${given} "$BASH" -c ${shellQuote(command)}`;
 }
 
 /** One line more in a start's log; a log that cannot be written loses only that line. */

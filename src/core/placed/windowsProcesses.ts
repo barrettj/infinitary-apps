@@ -810,17 +810,22 @@ function onRun<T, U>(
 function joinStarted(job: Handle, leader: number): void {
   const rows = readWindowsTable();
   if (!rows) return;
-  const children = new Map<number, number[]>();
-  for (const row of rows) children.set(row.parent, [...(children.get(row.parent) ?? []), row.pid]);
+  const children = new Map<number, ProcessReading[]>();
+  for (const row of rows) children.set(row.parent, [...(children.get(row.parent) ?? []), row]);
   const pending = [...(children.get(leader) ?? [])];
   const seen = new Set<number>([leader]);
-  for (let pid = pending.pop(); pid !== undefined; pid = pending.pop()) {
-    if (seen.has(pid)) continue;
-    seen.add(pid);
-    withProcess(pid, PROCESS_SET_QUOTA | PROCESS_TERMINATE, (process) =>
-      system().assign(job, process),
+  for (let row = pending.pop(); row !== undefined; row = pending.pop()) {
+    if (seen.has(row.pid)) continue;
+    seen.add(row.pid);
+    // Only the program the table read: one that took its number since is another's.
+    onRun(
+      row.pid,
+      row.started,
+      PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+      undefined,
+      (process, native) => native.assign(job, process),
     );
-    pending.push(...(children.get(pid) ?? []));
+    pending.push(...(children.get(row.pid) ?? []));
   }
 }
 

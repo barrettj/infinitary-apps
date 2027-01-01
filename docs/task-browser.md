@@ -1345,12 +1345,15 @@ When a check during an outage finds a start kept for that origin, the host runs 
 When the program exits before the address answers, or the wait runs out (the host then stops it), the outage's one wake goes to the crewmate with the command, its exit code or that the wait ran out, and the log's path, and the view says the crewmate was asked; the same outage runs it no more.
 A build the host started stops when its task's browser stops, for any reason (the captain's Stop browser, the crewmate's stop, or 30 minutes unused), unless a turn of its crewmate is running: then it is left alone, and it stops at that turn's end if the browser is still stopped (`PageStarts.stopWithBrowser`, `PageStarts.turn`).
 On Windows the build leads a Windows job of its own,
-and its shell runs the command only once that job holds the shell and every program it started, so none of the programs it starts is born outside it,
-so that stop ends exactly the programs it started,
+and its shell runs the command only once that job holds the shell and every program it started, so none of the programs it starts is born outside it;
+what the person's environment has bash run before a script's first line (`BASH_ENV`, exported functions, `SHELLOPTS`) waits too,
+and runs in a shell of the command's own.
+That stop ends exactly the programs it started,
 a virtual environment's `python.exe` and the interpreter it starts among them,
 even after the shell that started them exited,
 whether the address answered first or the start failed,
-without `taskkill /T` reaching an unrelated program that reused a PID (`docs/windows.md`,
+through the job's handle, or the shell's own where Windows made no job,
+never by a PID an unrelated program may have taken since, as `taskkill /T` would (`docs/windows.md`,
 "Task programs under one memory ceiling").
 Where Windows makes no such job, or the job does not hold them all, the shell runs nothing and exits,
 and the start fails at once with the reason in its log, as when its folder is gone,
@@ -2742,6 +2745,8 @@ a loopback server in the saved folder answering and stopped on request,
 a start that exits first with its code,
 a Windows start's command waiting until its shell leads its job and reading no input,
 and running nothing, saying why, where Windows made no job or the job would not hold the shell and all it started,
+what the environment has bash run first waiting for the job and then running in the command's shell,
+and a Windows stop going only through the job or the shell's own handle, never `taskkill` by the shell's PID,
 and a wait that runs out stopping its group,
 and a start whose folder is gone failing at once with the reason in its log,
 the corrected start then running;

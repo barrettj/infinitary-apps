@@ -1,6 +1,13 @@
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { belowTaskScore } from "../../../tests/helpers/belowTaskScore";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
@@ -23,6 +30,7 @@ const started: PageStarts[] = [];
 
 afterEach(() => {
   for (const starts of started.splice(0)) starts.stopAll();
+  vi.unstubAllEnvs();
 });
 
 function startsIn(folders: string): PageStarts {
@@ -254,6 +262,7 @@ describe("a page's saved start", () => {
           return "win:1";
         },
         holdsAll: () => true,
+        end: () => false,
       },
     });
     started.push(starts);
@@ -271,9 +280,9 @@ describe("a page's saved start", () => {
   it("on Windows, runs nothing and fails, saying why, where its job would not hold its shell and all it started", async () => {
     for (const jobs of [
       // Windows made no job for the shell.
-      { lead: () => undefined, holdsAll: () => true },
+      { lead: () => undefined, holdsAll: () => true, end: () => false },
       // It made one, but a program the shell started is outside it.
-      { lead: () => "win:1", holdsAll: () => false },
+      { lead: () => "win:1", holdsAll: () => false, end: () => false },
     ]) {
       const folders = scratchDir("infinitary-page-starts-");
       const starts = new PageStarts({
@@ -296,6 +305,94 @@ describe("a page's saved start", () => {
       // Its shell exits having run nothing.
       await expect.poll(() => starts.starting("t1"), { timeout: 5_000 }).toBe(false);
       expect(existsSync(ran)).toBe(false);
+    }
+  });
+
+  it("on Windows, runs nothing the environment has bash run first until its job holds the shell, and gives it back to the command", async () => {
+    const folders = scratchDir("infinitary-page-starts-");
+    const early = join(folders, "early");
+    const hook = join(folders, "hook.sh");
+    writeFileSync(hook, `echo startup >> '${early}'\n`);
+    // A startup file, a function taking a builtin's name, and tracing through a prompt's command.
+    vi.stubEnv("BASH_ENV", hook);
+    vi.stubEnv("BASH_FUNC_read%%", `() { echo function >> '${early}'; }`);
+    vi.stubEnv("SHELLOPTS", "xtrace");
+    vi.stubEnv("PS4", `$(echo trace >> '${early}')+ `);
+    let before: string | undefined;
+    const starts = new PageStarts({
+      folderOf: (taskId) => join(folders, taskId),
+      // Bash stands in for Git Bash, which reads the same environment.
+      platform: "win32",
+      enterOf: () => "/bin/bash",
+      jobs: {
+        lead: () => {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+          before = existsSync(early) ? readFileSync(early, "utf8") : "";
+          return "win:1";
+        },
+        holdsAll: () => true,
+        end: () => false,
+      },
+    });
+    started.push(starts);
+    const port = await freePort();
+    const target = answerTarget(`http://127.0.0.1:${port}/`);
+    if (!target) throw new Error("no target");
+    const outcome = await starts.run("t1", startFor(port, "read; exit 3", 20_000, folders), target);
+    expect(before).toBe("");
+    expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
+    const after = readFileSync(early, "utf8");
+    for (const each of ["startup", "function", "trace"]) expect(after).toContain(each);
+  });
+
+  it("on Windows, stops only through its job or its shell's own handle, never by the shell's number", async () => {
+    const folders = scratchDir("infinitary-page-starts-");
+    // Windows' taskkill, which finds a tree by its root's number, stands in here.
+    const named = join(folders, "taskkill-named");
+    const taskkill = join(folders, "windows", "System32", "taskkill.exe");
+    mkdirSync(dirname(taskkill), { recursive: true });
+    writeFileSync(taskkill, `#!/bin/sh\necho "$@" >> '${named}'\n`, { mode: 0o755 });
+    vi.stubEnv("SystemRoot", join(folders, "windows"));
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    // Windows would end no job: the gate refused one start, and the other runs.
+    for (const led of [undefined, "win:1"]) {
+      const starts = new PageStarts({
+        folderOf: (taskId) => join(folders, taskId),
+        platform: "win32",
+        enterOf: () => "/bin/sh",
+        jobs: { lead: () => led, holdsAll: () => true, end: () => false },
+      });
+      started.push(starts);
+      const port = await freePort();
+      const target = answerTarget(`http://127.0.0.1:${port}/`);
+      if (!target) throw new Error("no target");
+      const shell = join(folders, "shell");
+      // The shell becomes the program, so stopping the shell leaves nothing running.
+      const running = starts.run(
+        "t1",
+        startFor(port, `echo $$ > '${shell}'; exec sleep 3`, 20_000, folders),
+        target,
+      );
+      if (led === undefined) {
+        // A failed open stops it before its shell's exit is heard.
+        expect(await running).toMatchObject({ kind: "failed", exit: null });
+        starts.stopRun("t1", running);
+      } else {
+        await expect.poll(() => existsSync(shell), { timeout: 5_000 }).toBe(true);
+        const pid = Number(readFileSync(shell, "utf8"));
+        starts.stop("t1");
+        expect(await running).toEqual({ kind: "stopped" });
+        await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(existsSync(named)).toBe(false);
     }
   });
 

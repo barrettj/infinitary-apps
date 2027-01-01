@@ -149,6 +149,7 @@ Those are a Pi crewmate's and the first mate's shell commands from their start, 
   Its command runs only once that job holds its shell and every program the shell started,
   all but the console host Windows starts outside every job (`WindowsJobs.holdsAll`);
   otherwise the start fails without running it.
+  What the environment has bash run before the command (`BASH_ENV`, exported functions, `SHELLOPTS`) waits for that too, and a stop ends the job through its handle, never by the shell's PID.
   The app's own reads, such as Antigravity's allowance, lead a job outside it.
   Where Windows refuses to make or limit any crew job, every command leads its own job alone, as before.
   A journey's isolated resources skip the crew job, so no journey's own app holds the machine's programs.

@@ -63,7 +63,10 @@ afterEach(() => {
   }
 });
 
-function startsIn(folders: string, jobs?: Pick<WindowsJobs, "lead" | "holdsAll">): PageStarts {
+function startsIn(
+  folders: string,
+  jobs?: Pick<WindowsJobs, "lead" | "holdsAll" | "end">,
+): PageStarts {
   const starts = new PageStarts({
     folderOf: (taskId) => join(folders, taskId),
     ...(jobs ? { jobs } : {}),
@@ -77,12 +80,13 @@ function startsIn(folders: string, jobs?: Pick<WindowsJobs, "lead" | "holdsAll">
  * process is busy: a shell that ran its command at once would have started
  * its program and exited before the job was made.
  */
-const slowLead: Pick<WindowsJobs, "lead" | "holdsAll"> = {
+const slowLead: Pick<WindowsJobs, "lead" | "holdsAll" | "end"> = {
   lead: (...args) => {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SLOW_LEAD_MS);
     return windowsJobs.lead(...args);
   },
   holdsAll: (...args) => windowsJobs.holdsAll(...args),
+  end: (...args) => windowsJobs.end(...args),
 };
 
 /** A loopback port nothing listens on now. */
