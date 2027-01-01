@@ -226,6 +226,7 @@ La tarjeta también nombra una comprobación prevista que aún necesita tu sí y
 
 Cuando una comprobación de la prueba no puede ejecutarse, como una que necesita un segundo ordenador, el tripulante te pregunta en una tarjeta qué comprobaciones pueden seguir sin prueba en vivo; el resto queda retenido.
 Tu primer oficial puede hacer la misma pregunta en su propia tarjeta, y tu respuesta allí cuenta para esa tarea.
+El revisor de un cambio también puede hacerla en su propia tarjeta, y tu respuesta allí cuenta para el cambio que revisa.
 El tripulante puede seguir corrigiendo el trabajo mientras la tarjeta espera: tu respuesta sigue contando mientras las comprobaciones que nombra digan lo mismo y nada más reciente las haya ejecutado.
 
 ### Qué modelo revisa {#which-model-reviews}

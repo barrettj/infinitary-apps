@@ -1,0 +1,11 @@
+reviewed ar/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed de/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed es/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed fr/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed ja/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed ko/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed pt-br/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed ru/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed vi/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed zh-hans/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d
+reviewed zh-hant/tasks-and-crewmates.md #when-a-live-check-cannot-run read=dd96274de619c9d5 lines=338be83d

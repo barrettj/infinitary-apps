@@ -226,6 +226,7 @@ La carte nomme aussi une vérification prévue qui demande encore votre accord e
 
 Quand une vérification de la preuve ne peut pas tourner, par exemple une qui demande un second ordinateur, l’équipier vous demande sur une carte quelles vérifications peuvent avancer sans preuve en direct ; les autres restent en attente.
 Votre second peut poser la même question sur sa propre carte, et votre réponse y compte pour cette tâche.
+Le relecteur d’une modification peut aussi la poser sur sa propre carte, et votre réponse y compte pour la modification qu’il relit.
 L’équipier peut continuer à corriger le travail pendant que la carte attend : votre réponse compte tant que les vérifications qu’elle nomme restent formulées de la même façon et que rien de plus récent ne les a lancées.
 
 ### Quel modèle fait la revue {#which-model-reviews}

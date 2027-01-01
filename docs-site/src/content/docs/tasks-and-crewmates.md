@@ -226,6 +226,7 @@ The card also names a planned check that still needs your yes and is not on it.
 
 When a check in the proof cannot run, such as one that needs a second computer, the crewmate asks you on one card which checks may go on without live proof; the rest stay held.
 Your first mate can ask the same question on its own card, and your answer there counts for that task.
+A change's reviewer can ask it on its own card too, and your answer there counts for the change it reviews.
 The crewmate can keep fixing the work while the card waits: your answer still counts as long as the checks it names read the same and nothing newer has run them.
 
 ### Which model reviews

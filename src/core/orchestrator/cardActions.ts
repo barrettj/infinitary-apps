@@ -88,6 +88,7 @@ import { reviewHistory } from "./reviewHistory";
 import { ReviewModelMenu } from "./reviewModelMenu";
 import { decliningAction, parseRunCardArg, rowOwnAnswers } from "./runCards";
 import { holdsMerge, localConflictFills, type MergeBehind } from "./settleCardFacts";
+import type { GapAsker } from "./validationQuestion";
 import { type ChoiceSource, clickOnlyForVoice } from "./voiceClickOnly";
 import type { TypedWake } from "./wakes";
 
@@ -688,6 +689,9 @@ export class CardActions {
     const validationDecision = associated?.delivery?.liveValidation?.permissions.some(
       (item) => item.state === "requested" && item.decision?.card === card.id,
     );
+    // The task whose record the question is bound to: a reviewer's card
+    // asks about its builder's gaps, kept on the builder (INA-30).
+    const validationOn = validationDecision ? associated?.id : undefined;
     if (validationDecision) {
       if (
         !associated?.delivery?.liveValidation?.permissions.some(
@@ -913,8 +917,8 @@ export class CardActions {
             effect.integration,
             notAllowedAsks(answers),
           );
-        if (validationDecision && card.taskId && card.offerId)
-          checkYes = this.core.options.tasks.delivery.decideLiveValidation(card.taskId, {
+        if (validationOn && card.offerId)
+          checkYes = this.core.options.tasks.delivery.decideLiveValidation(validationOn, {
             card: card.id,
             offer: card.offerId,
             action: actionId,
@@ -960,10 +964,10 @@ export class CardActions {
         }
       });
     } catch (error) {
-      if (!(error instanceof StaleValidationDecisionError) || !card.taskId || !card.offerId)
+      if (!(error instanceof StaleValidationDecisionError) || !validationOn || !card.offerId)
         throw error;
       this.core.options.tasks.delivery.expireValidationDecision(
-        card.taskId,
+        validationOn,
         card.id,
         card.offerId,
         error.message,
@@ -978,15 +982,17 @@ export class CardActions {
       // The app's own notice (INF-765): the captain's click was refused, so
       // it is neither his answer nor the first mate's steer, and it reopens
       // no cap either would.
+      const asker = this.gapAsker(card, validationOn);
       void this.core.steer
         .steerInternal(
-          card.taskId,
+          validationOn,
           {
             facts: {
               kind: "validation-question-stale",
               card: card.id,
               reason: error.message,
-              ...(card.author === "firstmate" ? { firstmateCard: true as const } : {}),
+              ...(asker === "firstmate" ? { firstmateCard: true as const } : {}),
+              ...(asker === "reviewer" ? { reviewerCard: true as const } : {}),
             },
           },
           { ...SUPERVISOR_STEER, cardId: card.id },
@@ -1011,10 +1017,11 @@ export class CardActions {
     // The yes waits on the crewmate's lane ahead of the choice, as the
     // whole list it now reads; a yes to a check joins that list (INF-4446).
     if ((allowed || checkYes) && card.taskId) this.core.overrides.allowedNoticed(card.taskId);
-    // INF-11899 part G: the first mate's card answered the task's gaps,
-    // which its crewmate never saw, so the app tells it what was accepted.
-    if (validationDecision && card.author === "firstmate" && card.taskId)
-      this.gapsDecidedNotice(card.taskId, card.id);
+    // INF-11899 part G and INA-30: the first mate's or the reviewer's card
+    // answered the task's gaps, which its crewmate never saw, so the app
+    // tells it what was accepted.
+    const gapAsker = this.gapAsker(card, validationOn);
+    if (validationOn && gapAsker) this.gapsDecidedNotice(validationOn, card.id, gapAsker);
     const choice: WakeChoice = {
       id: actionId,
       label: chosen.label,
@@ -1321,7 +1328,14 @@ export class CardActions {
       .map((task) => ({ key: task.key || task.id, title: task.title }));
   }
 
-  private gapsDecidedNotice(taskId: string, cardId: string): void {
+  /** Who asked about a task's gaps on a card its crewmate never saw (`gapQuestionOn`). */
+  private gapAsker(card: Card, validationOn: string | undefined): GapAsker | undefined {
+    if (!validationOn) return undefined;
+    if (card.author === "firstmate") return "firstmate";
+    return reviewedTaskOf(card, this.core.options.tasks) === validationOn ? "reviewer" : undefined;
+  }
+
+  private gapsDecidedNotice(taskId: string, cardId: string, asker: GapAsker): void {
     const answered = (
       this.core.options.tasks.get(taskId)?.delivery?.liveValidation?.permissions ?? []
     ).filter((item) => item.decision?.card === cardId && item.answer);
@@ -1336,6 +1350,7 @@ export class CardActions {
             card: cardId,
             accepted: ids("approved"),
             held: ids("declined"),
+            ...(asker === "reviewer" ? { reviewerCard: true as const } : {}),
           },
         },
         { ...SUPERVISOR_STEER, cardId },

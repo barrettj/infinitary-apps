@@ -69,6 +69,8 @@ export type CaptainFacts =
       reason: string;
       /** The first mate's card asked about the task's gaps (INF-11899 part G), not the crewmate's own. */
       firstmateCard?: true;
+      /** Its independent reviewer's card asked about the task's gaps (INA-30). */
+      reviewerCard?: true;
     }
   | {
       /**
@@ -80,6 +82,8 @@ export type CaptainFacts =
       card: string;
       accepted: string[];
       held: string[];
+      /** INA-30: the card was its independent reviewer's, not the first mate's. */
+      reviewerCard?: true;
     }
   | {
       /**
@@ -1016,6 +1020,11 @@ function renderAnswerMissing(facts: Extract<WakeFacts, { kind: "answer-missing" 
 export const ANSWER_MISSING_ENDED_OPENING =
   "The work for the captain's message ended with no card that answers it";
 
+/** The card that asked about a crewmate's gaps in its place (`gapQuestionOn`). */
+function gapAskerCard(facts: { reviewerCard?: true }): string {
+  return facts.reviewerCard ? "your reviewer's card" : "the first mate's card";
+}
+
 /**
  * Where the captain's choice or reply came from (docs/devices.md, "Where
  * the captain is"): the computer or phone whose window they used, which is
@@ -1164,13 +1173,13 @@ export const CAPTAIN_WORDS: KindWords<CaptainFacts> = {
     );
   },
   "validation-question-stale": (facts) =>
-    facts.firstmateCard
+    facts.firstmateCard || facts.reviewerCard
       ? // i18n-exempt: a wake served to the crewmate's model, never shown to a person
-        `The captain tried to accept your gaps on the first mate's card ${facts.card}, but nothing was approved: ${facts.reason} Its unusable actions were removed. Record a fresh gap request for the current gap and ask about it on your own card.`
+        `The captain tried to accept your gaps on ${gapAskerCard(facts)} ${facts.card}, but nothing was approved: ${facts.reason} Its unusable actions were removed. Record a fresh gap request for the current gap and ask about it on your own card.`
       : `The captain tried to answer validation question ${facts.card}, but nothing was approved: ${facts.reason} Its unusable actions were removed. Record a fresh request with a new identity and revise that same card for the current facts; do not repeat an unknown effect.`,
   "validation-gaps-decided": (facts) =>
     // i18n-exempt: a wake served to the crewmate's model, never shown to a person
-    `The captain answered your gap requests on the first mate's card ${facts.card}. Accepted without live proof: ${facts.accepted.join(", ") || "none"}. Still held: ${facts.held.join(", ") || "none"}. An accepted gap stays accepted on every later version until its check runs and fails or leaves the list of checks, so ask about it on no card again.`,
+    `The captain answered your gap requests on ${gapAskerCard(facts)} ${facts.card}. Accepted without live proof: ${facts.accepted.join(", ") || "none"}. Still held: ${facts.held.join(", ") || "none"}. An accepted gap stays accepted on every later version until its check runs and fails or leaves the list of checks, so ask about it on no card again.`,
   "answer-closed": (facts) => answerReceipt(facts.handoff, facts),
   "answer-chosen": (facts) => {
     const { still_asks: asking } = facts.handoff;

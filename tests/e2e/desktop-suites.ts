@@ -303,6 +303,7 @@ export const DESKTOP_SUITES = [
   "review-advice.spec.ts",
   "review-draft.spec.ts",
   "review-model-direction.spec.ts",
+  "reviewer-gap-card.spec.ts",
   "routine-reports.spec.ts",
   "run-command.spec.ts",
   "run-control.spec.ts",

@@ -3,7 +3,6 @@ import {
   type AutomaticChoiceFacts,
   automaticChoice,
   automaticChoiceNote,
-  cardConsents,
   recommendedPicks,
 } from "./automaticChoice";
 import type { WakeChoice } from "./captainWakes";
@@ -13,7 +12,7 @@ import type { CrewCore } from "./crewCore";
 import { SUPERVISOR_STEER } from "./crewRuntime";
 import { stillAskingOf } from "./keepsOpen";
 import { readerWroteCard } from "./readerData";
-import { reviewedTaskOf } from "./reviewCard";
+import { keptConsents, reviewedTaskOf } from "./reviewCard";
 
 export class CardDecisionActions {
   constructor(
@@ -60,7 +59,7 @@ export class CardDecisionActions {
         repoKind: record.repoId ? this.core.options.repos.get(record.repoId)?.kind : undefined,
         unsafeDataReader: record.shape?.unsafe_data_reader === true,
       },
-      ...cardConsents(record.delivery, card.id),
+      ...keptConsents(card, tasks),
     };
   }
 

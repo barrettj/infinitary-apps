@@ -226,6 +226,7 @@ O cartão também nomeia uma verificação planejada que ainda precisa do seu si
 
 Quando uma verificação da prova não pode rodar, como uma que precisa de um segundo computador, o tripulante pergunta a você em um cartão quais verificações podem seguir sem prova ao vivo; o resto fica retido.
 Seu imediato pode fazer a mesma pergunta no próprio cartão, e sua resposta ali vale para aquela tarefa.
+O revisor de uma mudança também pode fazer a pergunta no próprio cartão, e sua resposta ali vale para a mudança que ele revisa.
 O tripulante pode continuar corrigindo o trabalho enquanto o cartão espera: sua resposta continua valendo enquanto as verificações que ele nomeia disserem o mesmo e nada mais novo as tiver rodado.
 
 ### Qual modelo revisa {#which-model-reviews}

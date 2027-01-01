@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Card } from "@shared/cards";
 import { isAlphaVersion } from "@shared/semver";
 import type { CoreEventSink } from "../events";
-import { cardConsents } from "../orchestrator/automaticChoice";
+import { keptConsents } from "../orchestrator/reviewCard";
 import { type AppPaths, crewmateCardPicturesDir } from "../paths";
 import type { ManagedPolicyOwner } from "../policy/managedPolicy";
 import { type CardRowEnding, declaredChoice } from "../storage/cardRowEnding";
@@ -83,8 +83,7 @@ export function startHomeCardLinks(options: {
     answeredWith: (cardId) =>
       answeredWithOf(options.ending(cardId), options.card(cardId)?.actions ?? []),
     consentOn: (card) => {
-      const record = card.taskId ? options.tasks.get(card.taskId) : undefined;
-      const { allowance, validationDecision } = cardConsents(record?.delivery, card.id);
+      const { allowance, validationDecision } = keptConsents(card, options.tasks);
       return allowance || validationDecision;
     },
     disabled: () => options.policy.current().effective.disableCardSharing,

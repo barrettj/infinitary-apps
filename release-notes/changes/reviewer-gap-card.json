@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "id": "reviewer-gap-card",
+      "kind": "improvement",
+      "area": "crewmates",
+      "title": "Let a careful change go on without a live check from its review's card",
+      "body": "When a live check of a careful change cannot run, the crewmate reviewing it can now ask you on its own card which checks may go on without it. Your answer counts for the change itself, as it does on the builder's card, so nobody has to ask you again.",
+      "noPicture": "The question uses the same checklist cards already show; what changed is that a review's card can ask it.",
+      "docsSite": ["tasks-and-crewmates"],
+      "provenance": { "origin": "change" }
+    }
+  ],
+  "exclusions": []
+}

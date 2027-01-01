@@ -39,7 +39,6 @@ import type { MessageFile } from "../overflow";
 import { decidedCardWidth } from "../pi/cardWidth";
 import type { EmittedCardInput } from "../session/tools";
 import { TaskService } from "../tasks/taskService";
-import { cardConsents } from "./automaticChoice";
 import { stillAsksWords } from "./captainWakes";
 import { buildEmittedCard, cardEmitter, FIRSTMATE_CARD_PREFIX } from "./cardEmit";
 import {
@@ -83,7 +82,7 @@ import {
 } from "./readerReplies";
 import type { WakeCard } from "./reportWakes";
 import { requiredActionCard, requiredActionProvenance } from "./requiredActionCard";
-import { openReviewQuestions } from "./reviewCard";
+import { keptConsents, openReviewQuestions } from "./reviewCard";
 import { revisionLine } from "./revisionLine";
 import { droppedWordsNotice } from "./unsentWords";
 import { requestNames, waitingRequestsOn } from "./validationQuestion";
@@ -448,10 +447,9 @@ export class CardThreads {
       : undefined;
   }
 
-  /** Whether the card's task keeps a consent on it outside its actions (`cardConsents`). */
+  /** Whether a task keeps a consent on the card outside its actions (`keptConsents`). */
   consentOn(card: Card): boolean {
-    const record = card.taskId ? this.host.tasks.get(card.taskId) : undefined;
-    const { allowance, validationDecision } = cardConsents(record?.delivery, card.id);
+    const { allowance, validationDecision } = keptConsents(card, this.host.tasks);
     return allowance || validationDecision;
   }
 

@@ -226,6 +226,7 @@ Thẻ cũng nêu bước kiểm tra đã lên kế hoạch vẫn cần bạn đ�
 
 Khi một bước kiểm tra trong phần chứng minh không chạy được, chẳng hạn bước cần một máy tính thứ hai, thủy thủ hỏi bạn trên một thẻ những bước kiểm tra nào được đi tiếp mà không có chứng minh trực tiếp; phần còn lại vẫn bị giữ.
 Thuyền phó của bạn cũng có thể hỏi câu đó trên thẻ của mình, và câu trả lời của bạn ở đó có hiệu lực cho tác vụ ấy.
+Người rà soát một thay đổi cũng có thể hỏi câu đó trên thẻ của mình, và câu trả lời của bạn ở đó có hiệu lực cho thay đổi đang được rà soát.
 Thủy thủ có thể tiếp tục sửa công việc trong khi thẻ chờ: câu trả lời của bạn vẫn có hiệu lực miễn là các bước kiểm tra thẻ nêu vẫn giữ nguyên nội dung và chưa có lần chạy nào mới hơn.
 
 ### Mô hình nào rà soát {#which-model-reviews}

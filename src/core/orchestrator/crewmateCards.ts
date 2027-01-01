@@ -66,6 +66,7 @@ import { keptYeses } from "../tasks/alreadyAllowed";
 import { recordValidation as checkValidationTransition } from "../tasks/liveValidation";
 import type { PlanBranches } from "../tasks/planChain";
 import { TaskService } from "../tasks/taskService";
+import { reviewBuilderOf } from "../tasks/taskView";
 import { followBase } from "./baseFollow";
 import { CardBrowserActions } from "./cardBrowserActions";
 import { revisionNotice } from "./cardChanges";
@@ -108,6 +109,7 @@ import { seenBefore, sinceSeenNotice, sinceSeenSection } from "./sinceSeen";
 import { stepsMomentUnsaidWake } from "./startWakes";
 import { checkPlanBranches } from "./taskInto";
 import {
+  gapQuestionOn,
   leftOutNotice,
   refuseDroppedRequest,
   refuseValidationBinding,
@@ -610,6 +612,37 @@ export class CrewmateCards {
     );
   }
 
+  /**
+   * INA-30: a reviewer's card bound to its builder's recorded gap requests.
+   * A review keeps no validation record of its own (its reports write to
+   * the builder's), so the card is checked at the builder's version and its
+   * decision is kept there, beside the builder's own gap card's.
+   */
+  private reviewerGaps(
+    reviewId: string,
+    builderId: string,
+    input: DeclaredCardInput,
+    binding: ValidationBinding,
+    shownId: string | undefined,
+  ): ReturnType<typeof gapQuestionOn> {
+    const builder = this.options.tasks.get(builderId);
+    if (!builder)
+      throw new Error("Card refused: that task is closed, so no gap of its waits on the captain.");
+    return gapQuestionOn(
+      this.options.tasks,
+      builder,
+      input,
+      binding,
+      {
+        id: shownId,
+        asks: stackAsks(this.host.cards),
+        owns: (other) => other.startsWith(crewmateCardId(reviewId, "")),
+      },
+      this.host.now(),
+      "reviewer",
+    );
+  }
+
   private addCrewmateCard(
     task: TaskRuntime,
     input: DeclaredCardInput & { selectedRequest?: number },
@@ -762,9 +795,18 @@ export class CrewmateCards {
       );
     }
     const before = this.options.tasks.get(task.id);
-    refuseDroppedRequest(before, input.id ? crewmateCardId(task.id, input.id) : undefined, input);
+    // INA-30: a reviewer's validation question asks about its builder's
+    // gaps, so it is checked and kept on the builder's record, as the first
+    // mate's is (`gapQuestionOn`).
+    const validationOwner = (before && reviewBuilderOf(before)) || task.id;
+    const shownId = input.id ? crewmateCardId(task.id, input.id) : undefined;
+    refuseDroppedRequest(this.options.tasks.get(validationOwner), shownId, input);
+    const reviewerGaps =
+      validationOwner !== task.id && input.validationDecision
+        ? this.reviewerGaps(task.id, validationOwner, input, input.validationDecision, shownId)
+        : undefined;
     const reviewedMerge = before?.delivery?.reviewVerdict === "pass" && mergesOwn(input.actions);
-    if (!checkedHead && (input.validationDecision || reviewedMerge)) {
+    if (!checkedHead && ((input.validationDecision && !reviewerGaps) || reviewedMerge)) {
       // INF-994: a validation question is kept at every rigor level, and a
       // merge offered after a passed review reads the version it answers.
       if (!before) throw new Error("The task no longer exists.");
@@ -1013,12 +1055,12 @@ export class CrewmateCards {
       (input.validationDecision
         ? validationRequestStrip(
             validationPermissionsOf(
-              this.options.tasks.get(task.id),
+              this.options.tasks.get(validationOwner),
               validationRequestsOf(input.validationDecision),
             ),
             shown.actions.find((action) => action.id === input.validationDecision?.action)?.label ??
               input.validationDecision.action,
-            this.leftOut(task.id, input.validationDecision),
+            this.leftOut(validationOwner, input.validationDecision),
           )
         : "") +
       (input.standing ? standingStrip(input.standing.covers) : "") +
@@ -1155,7 +1197,8 @@ export class CrewmateCards {
         id,
         allowanceOfferOf(input.allows, allowsOffer),
       );
-      if (input.validationDecision) {
+      if (reviewerGaps) reviewerGaps.record(id, this.host.cards.get(id));
+      else if (input.validationDecision) {
         const offered = this.host.cards.get(id);
         if (!offered?.offerId) throw new Error("The validation decision has no kept offer.");
         for (const request of validationRequestsOf(input.validationDecision))
@@ -1253,7 +1296,7 @@ export class CrewmateCards {
             })
           : "";
       const leftOut = input.validationDecision
-        ? leftOutNotice(this.leftOut(task.id, input.validationDecision))
+        ? leftOutNotice(this.leftOut(validationOwner, input.validationDecision))
         : "";
       const shownNow = input.allows ? this.host.cards.get(id) : undefined;
       const consent = shownNow && this.host.cards.threads.consents.of(shownNow);

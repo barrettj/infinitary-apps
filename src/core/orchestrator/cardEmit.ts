@@ -34,6 +34,7 @@ import type { CardThreads } from "./cardThreads";
 import { waitingCardWords } from "./idleWakes";
 import { checkPutOffUntil, putOffCheckHostOf } from "./putOffChecks";
 import type { PutOffs } from "./putOffs";
+import { reviewedTaskOf } from "./reviewCard";
 import { revisionLine } from "./revisionLine";
 import { emittedSettleFacts, settleFactsTargetOf } from "./settleCardFacts";
 
@@ -653,8 +654,10 @@ export class CardEmits {
    * expired with no answer (`TaskDeliveries.expireValidationDecision`).
    */
   private renewingValidationQuestion(past: PastCard): boolean {
-    if (!past.taskId) return false;
-    const permissions = this.host.tasks.get(past.taskId)?.delivery?.liveValidation?.permissions;
+    // A reviewer's gap question is kept on its builder (INA-30).
+    const bound = reviewedTaskOf(past, this.host.tasks) ?? past.taskId;
+    if (!bound) return false;
+    const permissions = this.host.tasks.get(bound)?.delivery?.liveValidation?.permissions;
     const newest = permissions?.findLast((item) => item.decision?.card === past.id);
     return newest?.state === "expired" && newest.answer === undefined;
   }

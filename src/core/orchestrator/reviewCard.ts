@@ -2,7 +2,13 @@ import { mergeEffectOf } from "@shared/cardActionEffects";
 import type { Card } from "@shared/cards";
 import type { TaskRecord } from "../storage/taskRecords";
 import type { TaskService } from "../tasks/taskService";
-import { asksPermission } from "./automaticChoice";
+import {
+  type AutomaticChoiceFacts,
+  asksPermission,
+  type CardClickHolds,
+  cardClickHolds,
+  cardConsents,
+} from "./automaticChoice";
 
 type ParentReader = {
   get(id: string): { parentId?: string | null } | undefined;
@@ -23,6 +29,38 @@ export function reviewedTaskOf(
   if (card.author !== "crewmate" || !card.reviewTaskId || card.taskId !== card.reviewTaskId)
     return undefined;
   return tasks.get(card.reviewTaskId)?.parentId ?? undefined;
+}
+
+/**
+ * A card's consents kept outside its buttons, as every reader takes them: a
+ * marked yes on the card's own task, and a validation question on that task
+ * or on the builder a reviewer's card asks about, where the reviewer's gap
+ * question is kept (INA-30).
+ */
+export function keptConsents(
+  card: Pick<Card, "id" | "author" | "taskId" | "reviewTaskId">,
+  tasks: Pick<TaskService, "get">,
+): Pick<AutomaticChoiceFacts, "allowance" | "validationDecision"> {
+  const own = cardConsents(card.taskId ? tasks.get(card.taskId)?.delivery : undefined, card.id);
+  const reviewed = reviewedTaskOf(card, tasks);
+  return {
+    allowance: own.allowance,
+    validationDecision:
+      own.validationDecision ||
+      (reviewed !== undefined &&
+        cardConsents(tasks.get(reviewed)?.delivery, card.id).validationDecision),
+  };
+}
+
+/** What a card holds for the captain's own click, its validation question read as `keptConsents` reads it. */
+export function keptClickHolds(
+  card: Pick<Card, "id" | "author" | "taskId" | "reviewTaskId">,
+  tasks: Pick<TaskService, "get">,
+): CardClickHolds {
+  return {
+    ...cardClickHolds(card.taskId ? tasks.get(card.taskId)?.delivery : undefined, card),
+    validationDecision: keptConsents(card, tasks).validationDecision,
+  };
 }
 
 /**

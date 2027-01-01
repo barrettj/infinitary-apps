@@ -226,6 +226,7 @@ Die Karte nennt auch eine geplante Prüfung, die noch dein Ja braucht und nicht 
 
 Kann eine Prüfung im Nachweis nicht laufen, etwa eine, die einen zweiten Computer braucht, fragt dich das Crewmitglied auf einer Karte, welche Prüfungen ohne Live-Nachweis weitergehen dürfen; der Rest bleibt angehalten.
 Dein erster Offizier kann dieselbe Frage auf seiner eigenen Karte stellen, und deine Antwort dort gilt für diese Aufgabe.
+Auch der Reviewer einer Änderung kann sie auf seiner eigenen Karte stellen, und deine Antwort dort gilt für die Änderung, die er prüft.
 Das Crewmitglied kann die Arbeit weiter verbessern, während die Karte wartet: Deine Antwort gilt, solange die Prüfungen, die sie nennt, gleich lauten und nichts Neueres sie ausgeführt hat.
 
 ### Welches Modell das Review macht {#which-model-reviews}

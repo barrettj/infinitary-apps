@@ -1,8 +1,8 @@
 import { emptyDraft } from "@shared/cardDrafts";
 import type { CardAnswer } from "@shared/cards";
-import { cardClickHolds } from "../orchestrator/automaticChoice";
 import type { CardDrafts } from "../orchestrator/cardDrafts";
 import type { CrewSupervisor } from "../orchestrator/crewSupervisor";
+import { keptClickHolds } from "../orchestrator/reviewCard";
 import type { TaskService } from "../tasks/taskService";
 import { homeCallCards } from "./callCards";
 import type { CallsOptions } from "./calls";
@@ -39,8 +39,7 @@ export function homeVoiceCardHost(input: {
     // left on a card that ended"), and the voice's note goes to its provider.
     draft: (cardId) => (supervisor.cards.has(cardId) ? drafts.of(cardId) : emptyDraft(cardId)),
     changeDraft: (cardId, change) => drafts.change(cardId, change),
-    holds: (card) =>
-      cardClickHolds(card.taskId ? tasks.get(card.taskId)?.delivery : undefined, card),
+    holds: (card) => keptClickHolds(card, tasks),
     press: (cardId, actionId, answers, submission) => {
       try {
         const { effect } = supervisor.cardActions.act(
