@@ -2,8 +2,6 @@ import { execFile } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
-  constants,
-  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -21,6 +19,7 @@ import { fixtureRelease } from "../../../tests/helpers/heldFixture";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { shellWord } from "../devices/shellWord";
 import { PlacedTasks } from "../helper/placedTasks";
+import { hostEnv } from "../hostEnv";
 import { readProcesses } from "../placed/processResources";
 import { processRoots } from "../placed/processRoots";
 import type { TaskRecord } from "../storage/taskRecords";
@@ -85,10 +84,39 @@ async function detached(
   pidFile: string,
   options: { ownGroup?: boolean; redirect?: string; held?: Release } = {},
 ): Promise<{ pid: number; release: string }> {
-  const held = options.held ?? fixtureRelease(300_000);
+  const holder = await launchHolder(holds, cwd, pidFile, "sleep", options);
+  const { pid } = holder;
+  // Its number is known before the background shell has run `exec`: the
+  // program counts as started once the system names it sleep.
+  await vi.waitFor(async () => {
+    const { stdout } = await exec("/bin/ps", ["-o", "comm=", "-p", String(pid)], READ);
+    expect(stdout.trim()).toMatch(/(^|\/)sleep$/);
+  }, WAIT);
+  return holder;
+}
+
+const HOLD_SECONDS = 300;
+
+async function launchHolder(
+  holds: Holder[],
+  cwd: string,
+  pidFile: string,
+  name: string,
+  options: {
+    ownGroup?: boolean;
+    redirect?: string;
+    held?: Release;
+    machine?: [disk: string, mount: string, ready: string];
+  },
+): Promise<{ pid: number; release: string }> {
+  const held = options.held ?? fixtureRelease(HOLD_SECONDS * 1_000);
   const stderr = recordHolder(holds, held, pidFile);
-  const wait = `${recordExit} process.title = 'sleep'; ${held.wait}`;
-  const script = `exec ${shellWord(sleepProgram())} -e ${shellWord(wait)} </dev/null >/dev/null 2>>${shellWord(stderr)} ${options.redirect ?? ""}`;
+  const machine = options.machine ?? [];
+  const args =
+    process.platform === "darwin"
+      ? [await macHolder(name), held.mark, String(HOLD_SECONDS), ...machine]
+      : [process.execPath, "-e", nodeHolder(held, !!options.machine), name, ...machine];
+  const script = `exec ${args.map(shellWord).join(" ")} </dev/null >/dev/null 2>>${shellWord(stderr)} ${options.redirect ?? ""}`;
   if (options.ownGroup) {
     // `set -m` gives no group of its own where the shell has no terminal
     // (dash on Linux ignores it), so a short-lived Node starts the program
@@ -99,14 +127,14 @@ async function detached(
     const start = `(${script} & echo $! > "$1")`;
     await exec("/bin/sh", ["-c", start, "sh", pidFile], { cwd, timeout: 2_000 });
   }
-  const pid = Number(readFileSync(pidFile, "utf8").trim());
-  // Its number is known before the background shell has run `exec`: the
-  // program counts as started once the system names it sleep.
-  await vi.waitFor(async () => {
-    const { stdout } = await exec("/bin/ps", ["-o", "comm=", "-p", String(pid)], READ);
-    expect(stdout.trim()).toMatch(/(^|\/)sleep$/);
-  }, WAIT);
-  return { pid, release: held.releaseCommand };
+  return { pid: Number(readFileSync(pidFile, "utf8").trim()), release: held.releaseCommand };
+}
+
+function nodeHolder(held: Release, machine: boolean): string {
+  const open = machine
+    ? `const fs = require("node:fs"); fs.openSync(process.argv[2], "a+"); fs.openSync(process.argv[3], "r"); fs.writeFileSync(process.argv[4], "");`
+    : "";
+  return `${recordExit} process.title = process.argv[1]; ${open} ${held.wait}`;
 }
 
 type Release = ReturnType<typeof fixtureRelease>;
@@ -133,18 +161,21 @@ function holderFailure(error: unknown, holds: readonly Holder[]): Error {
   return new Error([String(error), ...records].join("\n"), { cause: error });
 }
 
-let macSleep: string | undefined;
+const macHolders = new Map<string, Promise<string>>();
 
-function sleepProgram(): string {
-  if (process.platform !== "darwin") return process.execPath;
-  if (!macSleep) {
-    // macOS names the holder by its executable, not by the title Node sets.
-    const path = join(scratchDir("leftover-sleep-"), "sleep");
-    copyFileSync(process.execPath, path, constants.COPYFILE_FICLONE);
-    chmodSync(path, 0o755);
-    macSleep = path;
-  }
-  return macSleep;
+function macHolder(name: string): Promise<string> {
+  const existing = macHolders.get(name);
+  if (existing) return existing;
+  // macOS reports the executable's name. Moving Node can break its library lookup.
+  const dir = scratchDir("leftover-mac-holder-");
+  const path = join(dir, name);
+  const source = join(import.meta.dirname, "../../../tests/helpers/macosHeldProgram.c");
+  const built = exec("/usr/bin/clang", ["-Wall", "-Wextra", "-Werror", "-o", path, source], {
+    env: hostEnv({ TMPDIR: dir }),
+    timeout: WAIT.timeout,
+  }).then(() => path);
+  macHolders.set(name, built);
+  return built;
 }
 
 function releaseAll(holds: readonly Holder[]): void {
@@ -602,9 +633,7 @@ const MACHINE =
 /**
  * Stand-in machines around one task, holding files as a real one does: its
  * disk open for writing, and a file of the task's folder a container mounts.
- * Each is a copy of Node under the machine's name, since a Mac refuses to run
- * a copy of its own programs and names a linked one by its target. Setting
- * the title names it on Linux, where Node renames its main thread.
+ * The executable supplies the name on a Mac; Node sets it on Linux.
  */
 class MachineWorld {
   readonly holds: Holder[] = [];
@@ -617,8 +646,6 @@ class MachineWorld {
     this.outside = join(root, "outside");
     mkdirSync(this.outside);
     writeFileSync(join(folder, "mounted.txt"), "a file a container reads");
-    copyFileSync(process.execPath, join(this.outside, MACHINE), constants.COPYFILE_FICLONE);
-    chmodSync(join(this.outside, MACHINE), 0o755);
   }
 
   async start() {
@@ -648,28 +675,9 @@ class MachineWorld {
     const ready = join(this.outside, `${name}.ready`);
     // The open stderr file must be on the same side of the task folder as the disk.
     const pidFile = join(diskFolder, `${name}.pid`);
-    const held = fixtureRelease(300_000);
-    const stderr = recordHolder(this.holds, held, pidFile);
-    const script = `${recordExit} const fs = require("node:fs"); process.title = process.argv[1]; fs.openSync(process.argv[2], "a+"); fs.openSync(process.argv[3], "r"); fs.writeFileSync(process.argv[4], ""); ${held.wait}`;
-    const start = `(exec "$1" -e "$2" "$3" "$4" "$5" "$6" </dev/null >/dev/null 2>>"$8" & echo $! > "$7")`;
-    await exec(
-      "/bin/sh",
-      [
-        "-c",
-        start,
-        "sh",
-        join(this.outside, MACHINE),
-        script,
-        MACHINE,
-        join(diskFolder, `${name}.img`),
-        join(this.folder, "mounted.txt"),
-        ready,
-        pidFile,
-        stderr,
-      ],
-      { cwd: this.outside, timeout: 2_000 },
-    );
-    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    const { pid } = await launchHolder(this.holds, this.outside, pidFile, MACHINE, {
+      machine: [join(diskFolder, `${name}.img`), join(this.folder, "mounted.txt"), ready],
+    });
     await vi.waitFor(() => expect(existsSync(ready)).toBe(true), WAIT);
     return pid;
   }
@@ -1030,7 +1038,7 @@ describe("a job the captain asked to keep", () => {
     const order = join(root, "order.log");
     const holds: Holder[] = [];
     try {
-      const held = fixtureRelease(300_000);
+      const held = fixtureRelease(HOLD_SECONDS * 1_000);
       const command = taskStopsCommand(taskFolder, Date.now);
       const removed = command.keep({
         label: "nightly photo backup",

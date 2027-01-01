@@ -44,6 +44,7 @@ export function fixtureRelease(limitMs: number) {
   writeFileSync(hold, "");
   return {
     dir,
+    mark: hold,
     wait: waitForRelease(hold, limitMs),
     releaseCommand: `printf 'released\\n' >> ${shellWord(hold)}`,
     release: () => appendFileSync(hold, "released\n"),
