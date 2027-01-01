@@ -61,7 +61,7 @@ import { checkedOutHead } from "./checkedOutHead";
 import { briefCarriesPictures } from "./crewBrief";
 import type { TaskRuntime } from "./crewRuntime";
 import type { CrewSupervisorOptions, FirstmateHooks } from "./crewSupervisorOptions";
-import { keepsFindingWaits, waitTarget } from "./findingWaits";
+import { keepsFindingWaits, keptWaits } from "./findingWaits";
 import {
   type CaptainCardFacts,
   type RepairAssessmentFacts,
@@ -77,7 +77,7 @@ import {
 } from "./mergeAuthorization";
 import { ownChangeLines } from "./ownChangeLines";
 import type { QuietLookWait } from "./quietLook";
-import { fixFindings, fixOnce, waitingFindings } from "./repeatedFixes";
+import { fixFindings, fixOnce } from "./repeatedFixes";
 import type {
   ReportFacts,
   ReviewReturn,
@@ -1103,6 +1103,25 @@ export class Reviews {
     }
     // A review that settles the builder's undecided repair answers it first.
     this.settleRepairByReview(builder.id, task.id, sha, report);
+    // The waits this verdict keeps; the word of one it keeps no more, which
+    // the builder has not heard yet, as behind a crew stop, is taken back.
+    const waits = keptWaits(
+      this.options.tasks,
+      (this.options.tasks.get(builder.id)?.delivery?.liveValidation?.reviews ?? []).filter(
+        (entry) => entry.reviewer === task.id,
+      ),
+    );
+    this.options.inbox.withdraw(
+      this.options.inbox.allForOfKinds(builder.id, ["finding-waits"]).flatMap((row) => {
+        const told = row.facts;
+        if (told?.kind !== "finding-waits" || told.review !== task.key) return [];
+        const kept = waits.some(
+          ({ finding, carrier }) =>
+            finding.id === told.id && (carrier.key || carrier.id) === told.dependency.key,
+        );
+        return kept ? [] : [row.id];
+      }),
+    );
     // The typed code judgment is the verdict as typed, at every care: the
     // live proof beside it is a typed fact the record keeps and the
     // reviewer reads, never a hold the host converts a pass into.
@@ -1242,18 +1261,16 @@ export class Reviews {
         ),
       });
     // A finding kept waiting on another open task's work asks no fix: its
-    // builder hears once per finding and task what it waits on, so it can
-    // run the check again once that work lands, or report a cause of its own.
-    for (const finding of waitingFindings(typed.findings)) {
-      const target = finding.waitsOn ? waitTarget(this.options.tasks, finding.waitsOn) : undefined;
-      if (!target) continue;
-      const { carrier } = target;
+    // builder hears once per wait what it waits on, so it can run the check
+    // again once that work lands, or report a cause of its own.
+    for (const { finding, carrier, since } of waits) {
       // A steer records its once name but enqueues regardless.
-      const once = `finding-waits:${task.id}:${finding.id}:${carrier.id}`;
+      const once = `finding-waits:${task.id}:${finding.id}:${carrier.id}:${since}`;
       if (this.options.inbox.woken(builder.id, once)) continue;
       await this.deliverToBuilder(builder, {
         facts: {
           kind: "finding-waits",
+          id: finding.id,
           review: task.key,
           head: sha,
           finding: renderFinding(finding),
@@ -1278,9 +1295,6 @@ export class Reviews {
           from: builder.key || builder.id,
           head: sha,
           stage: "card",
-          ...(keepsFindingWaits(this.options.machines, builder.deviceId)
-            ? {}
-            : { noWaitsOn: true as const }),
           ...(lines ? { lines } : {}),
           // i18n-exempt: served to the reviewer crewmate in its card handoff, stays English
           excerpt: `Your review of "${builder.title}" holds ${asks.length === 1 ? "a finding" : `${asks.length} findings`} for the captain.${goal ? ` The builder's goal: ${JSON.stringify(goal)}` : ""}`,
@@ -1649,7 +1663,6 @@ export class Reviews {
         from: builder.key || builder.id,
         head: facts.headSha,
         stage: "reread",
-        ...(facts.noWaitsOn ? { noWaitsOn: true as const } : {}),
         ...(facts.changeLines ? { lines: facts.changeLines } : {}),
         ...(answered ? {} : { at: { revision, stateRevision: state } }),
         excerpt,

@@ -227,6 +227,56 @@ describe("a stop the crew declared holds the review relay (#357)", () => {
     }
   });
 
+  // A held word the review no longer stands by is taken back before the start: the builder hears
+  // only the wait the review keeps now, and none once the review clears.
+  it("takes back the held word of a wait the review corrects or clears", async () => {
+    for (const next of ["corrects", "clears"] as const) {
+      const env = await reviewedBuilder();
+      try {
+        const open = (id: string, title: string) =>
+          seedTask(env.tasks, { id, title, status: "running" });
+        const owner = open("owner", "Repair the failing speech test");
+        const corrected = open("corrected", "Repair the speech test's fixture");
+        await env.builderReports("F1 fails in the speech test the other repair owns.");
+        await env.builderReports("The maintainer decides first.", STOP);
+        const words = () => [
+          ...env.builder.promptCalls,
+          ...vi.mocked(env.builder.steer).mock.calls.map(([t]) => t),
+        ];
+        const heard = () =>
+          words().filter((text) => text.includes("No fix is asked of you for it."));
+        const record = async (review: Parameters<typeof typedReview>[2]) => {
+          const text = "The review of F1 stands.";
+          await env.specs[1]?.onReport?.(text, undefined, {
+            validation: typedReview(env.tasks, env.reviewId, review),
+          });
+          await reportTurn(env.reviewer, env.reviewId, text);
+          await tick();
+        };
+        await record({ code: "findings", findings: [{ ...F1, waitsOn: owner.key }] });
+        await record(
+          next === "corrects"
+            ? { code: "findings", findings: [{ ...F1, waitsOn: corrected.key }] }
+            : { code: "clear", findings: [] },
+        );
+        expect(heard()).toEqual([]);
+        const told = words().length;
+        await env.start();
+        // The start delivers what the stop held: the review's current word or its pass.
+        await vi.waitFor(() => expect(words().length).toBeGreaterThan(told));
+        await tick();
+        if (next === "clears") expect(heard(), next).toEqual([]);
+        else {
+          expect(heard()).toHaveLength(1);
+          expect(heard()[0]).toContain(`waiting on ${corrected.key}`);
+          expect(heard()[0]).not.toContain(owner.key);
+        }
+      } finally {
+        env.repo.dispose();
+      }
+    }
+  });
+
   // The captain's choice on the reviewer's card is a review handoff too: it waits for the start
   // plain or wrapped with the pictures it carries, past a turn on the first mate's words.
   it("holds the captain's choice on the reviewer's card, pictures and all, until the start", async () => {

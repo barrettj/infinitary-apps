@@ -462,12 +462,17 @@ export const liveValidationSchema = z.object({
       at: z.number(),
       scenarioRevision: revision,
       /**
-       * The tasks this record newly made the change wait on, by id, for the
-       * findings that wait on their work: a later record of the same
-       * reviewer that no longer names one ends that wait (docs/delivery-rigor.md,
+       * The waits this record newly made the change wait on, for the findings
+       * that wait on other work: each link's task and when the graph wrote
+       * it, which a move of the wait to the task carrying that work keeps. A
+       * later record of the same reviewer that no longer names one ends that
+       * very link, never one written again since (docs/delivery-rigor.md,
        * "A finding that waits on other work"). Absent when it added none.
        */
-      linkedWaits: z.array(z.string()).max(100).optional(),
+      linkedWaits: z
+        .array(z.object({ task: z.string(), at: z.number() }))
+        .max(100)
+        .optional(),
     }),
   ),
   permissions: z.array(validationPermissionSchema),

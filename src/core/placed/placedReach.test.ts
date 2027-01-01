@@ -1239,9 +1239,18 @@ describe("a task that runs on a computer that runs work", () => {
       intent: { goal: "Review the list.", userWords: "write the list" },
       shape: { review_of: "t-built" },
     });
+    // It ends with its verdict, never held for an update: a hold fails here at once.
+    const settled = await vi.waitFor(
+      () => {
+        const hold = home.supervisor.facts.laneHold(review.taskId);
+        const outcome = home.tasks.get(review.taskId)?.outcome;
+        if (hold?.kind !== "update" && !outcome) throw new Error("The review has not ended yet.");
+        return { hold, outcome };
+      },
+      { timeout: 20_000, interval: 50 },
+    );
+    expect(settled).toEqual({ hold: undefined, outcome: "The list is clear." });
     await review.started;
-    await expect.poll(() => home.tasks.get(review.taskId)?.outcome).toBe("The list is clear.");
-    expect(home.supervisor.facts.laneHold(review.taskId)).toBeUndefined();
     const served = api.requests.slice(requests).map(said).join("\n");
     expect(served).toContain("Your verdict is the typed review record");
     expect(served).not.toContain("waitsOn");

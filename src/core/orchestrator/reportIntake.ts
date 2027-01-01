@@ -43,6 +43,7 @@ import { ORDINARY_NOTE_READ_ACK } from "../prompts/cardContract";
 import type { FollowupInput } from "../session/tools";
 import type { TaskRecord } from "../storage/taskRecords";
 import { keptYeses } from "../tasks/alreadyAllowed";
+import { standingDependencyWaits } from "../tasks/dependencyWaits";
 import { firstmateReadsFiling, readerFiled } from "../tasks/filingPriority";
 import { type BranchPublication, retiredCheckAsks } from "../tasks/liveValidation";
 import { DELIVERED_ASK_LIMIT, deliveredAsk, type WholeAsks } from "../tasks/reportEntry";
@@ -58,7 +59,14 @@ import type { CardService } from "./cardService";
 import { checkedOutHead, otherCheckedOutBranch } from "./checkedOutHead";
 import type { TaskRuntime } from "./crewRuntime";
 import type { CrewSupervisorOptions } from "./crewSupervisorOptions";
-import { keepsFindingWaits, WAIT_TO_FIRST_MATE, waitTarget } from "./findingWaits";
+import {
+  keepsFindingWaits,
+  type LinkedWait,
+  madeWaitLinks,
+  RESEND_AFTER_WAIT,
+  WAIT_TO_FIRST_MATE,
+  waitTarget,
+} from "./findingWaits";
 import { type PersonalBriefFacts, renderFollowupBrief } from "./intentBrief";
 import { checkBackReceipt } from "./jobWakes";
 import { READER_DATA_LABEL, readerDataAnswer, readerDataLine } from "./readerData";
@@ -526,14 +534,15 @@ export class ReportIntake {
         sent: (once) => this.options.inbox.woken(builder.id, once),
       });
       // A reviewer whose computer drops waitsOn is told no way on through it.
+      const keeps = keepsFindingWaits(this.options.machines, record.deviceId);
       // i18n-exempt: refusal served only to the reviewer crewmate
-      const owned = keepsFindingWaits(this.options.machines, record.deviceId)
+      const owned = keeps
         ? "keep it instead with that task's key in waitsOn, which asks the captain nothing: the builder runs the check again once that work lands and never fixes it"
         : WAIT_TO_FIRST_MATE;
       if (repeated.length)
         // i18n-exempt: refusal served only to the reviewer crewmate
         throw new Error(
-          `Live validation refused: nothing was recorded. ${repeated.length === 1 ? `Finding ${repeated[0]} already went` : `Findings ${repeated.join(", ")} already went`} to the builder as auto-fix at this version (${assigned.head.slice(0, 7)}, evidence revision ${assigned.revision}), and the captain has not answered or replied under your card since. A finding the builder already has from this version stays out of a new record until the builder answers it; once its answer disputes it, says it cannot make it or leaves it unmade, record it as ask-user for the captain, or drop it if the answer settles it. When an open task other than this change owns its cause, as when a check the project requires before a push fails in that task's work, ${owned}. Findings with new ids still go to the builder as fixes. Record the review again.`,
+          `Live validation refused: nothing was recorded. ${repeated.length === 1 ? `Finding ${repeated[0]} already went` : `Findings ${repeated.join(", ")} already went`} to the builder as auto-fix at this version (${assigned.head.slice(0, 7)}, evidence revision ${assigned.revision}), and the captain has not answered or replied under your card since. A finding the builder already has from this version stays out of a new record until the builder answers it; once its answer disputes it, says it cannot make it or leaves it unmade, record it as ask-user for the captain, or drop it if the answer settles it. When an open task other than this change owns its cause, as when a check the project requires before a push fails in that task's work, ${owned}. Findings with new ids still go to the builder as fixes.${keeps ? ` ${RESEND_AFTER_WAIT}.` : ""} Record the review again.`,
         );
     }
     // A finding waiting on other work holds the change on that work's task.
@@ -658,41 +667,49 @@ export class ReportIntake {
         throw new Error(`Live validation refused: nothing was recorded. ${caught.message}`);
       throw caught;
     }
+    const written: LinkedWait[] = linked.length
+      ? this.options.tasks.graph
+          .linksTo(ownerId)
+          .filter((link) => link.type === "blocks" && linked.includes(link.fromId))
+          .map((link) => ({ task: link.fromId, at: link.createdAt }))
+      : [];
     this.options.tasks.delivery.recordLiveValidation(
       ownerId,
       input,
-      linked.length ? { ...context, linkedWaits: linked } : context,
+      written.length ? { ...context, linkedWaits: written } : context,
     );
     return { linked, ended };
   }
 
   /**
-   * Ends each wait this reviewer's earlier records on the change added
-   * (`linkedWaits`) that `waits` no longer names, while that work is open.
-   * A wait that stood before a review named it, or that another added, was
-   * never added by a record, so it stays. Returns the tasks no longer waited on.
+   * Ends each link this reviewer's earlier records wrote (`madeWaitLinks`)
+   * that `waits` no longer names, while that work is open. A link that
+   * stood before a review named it, or that anyone wrote again since, is no
+   * record's, and a wait the change declared itself - a baseline wait or a
+   * merge it needs - keeps its link, so each stays. Returns the tasks no
+   * longer waited on.
    */
   private endStaleWaits(
     ownerId: string,
     reviewer: string,
     waits: readonly TaskRecord[],
   ): TaskRecord[] {
-    const graph = this.options.tasks.graph;
-    const added = new Set(
-      (this.options.tasks.get(ownerId)?.delivery?.liveValidation?.reviews ?? [])
-        .filter((entry) => entry.reviewer === reviewer)
-        .flatMap((entry) => entry.linkedWaits ?? []),
-    );
+    const { tasks } = this.options;
+    const owner = tasks.get(ownerId);
+    const made = (owner?.delivery?.liveValidation?.reviews ?? [])
+      .filter((entry) => entry.reviewer === reviewer)
+      .flatMap((entry) => entry.linkedWaits ?? []);
+    if (!owner || !made.length) return [];
+    const declared = new Set([
+      ...standingDependencyWaits(tasks, owner.delivery).map((wait) => wait.task.id),
+      ...(owner.shape?.needs_merge ?? []).flatMap((ref) => tasks.resolve(ref)?.id ?? []),
+    ]);
     const ended: TaskRecord[] = [];
-    for (const id of added) {
-      if (waits.some((wait) => wait.id === id)) continue;
-      const work = this.options.tasks.get(id);
+    for (const link of madeWaitLinks(tasks, ownerId, made)) {
+      if (waits.some((wait) => wait.id === link.fromId) || declared.has(link.fromId)) continue;
+      const work = tasks.get(link.fromId);
       if (!work || TaskService.isClosed(work)) continue;
-      if (
-        graph.linksTo(ownerId).some((link) => link.fromId === id && link.type === "blocks") &&
-        graph.unlink(id, ownerId, "blocks", "crewmate")
-      )
-        ended.push(work);
+      if (tasks.graph.unlink(link.fromId, ownerId, "blocks", "crewmate")) ended.push(work);
     }
     return ended;
   }

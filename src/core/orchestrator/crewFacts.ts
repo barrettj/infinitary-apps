@@ -46,6 +46,7 @@ import type { LaneHold } from "./crewRuntime";
 import type { CrewmateRestart } from "./crewSession";
 import type { CrewSupervisorOptions } from "./crewSupervisorOptions";
 import type { CrewTurns } from "./crewTurns";
+import { fitWaitWords, keepsFindingWaits } from "./findingWaits";
 import { premiumRetryPossible } from "./holds";
 import type { AccountHoldFacts, AccountServeability, TaskAccount } from "./idleAccountHolds";
 import { blockedText, gateText } from "./intake";
@@ -257,8 +258,13 @@ export class CrewFacts {
     // crew stopped hears no review handoff until a recorded start, whatever a send let through (#357).
     const stopped = this.crewStopped(taskId);
     const stopHeld = (row: InboxRow) => stopped && reviewHandoff(row.facts);
-    const rows = dueLaneRows(this.core.options.inbox, taskId, now).filter(
-      (row) => row.id <= through && !stopHeld(row),
+    // A reviewer's handoffs are worded for the computer that takes them now.
+    const rows = fitWaitWords(
+      this.core.options.inbox,
+      dueLaneRows(this.core.options.inbox, taskId, now).filter(
+        (row) => row.id <= through && !stopHeld(row),
+      ),
+      keepsFindingWaits(this.core.options.machines, this.machineOf(taskId)),
     );
     // A captain's guidance mark is read in the order of its marks, which a declaration clears
     // through: marked rows wait behind a lower mark the conversation has not taken, so the

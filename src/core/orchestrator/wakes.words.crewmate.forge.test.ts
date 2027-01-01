@@ -200,6 +200,7 @@ const CASES: WordsCases<CrewmateForgeWakeKind> = {
         facts: {
           kind: "finding-waits",
           review: "INF-3102",
+          id: "f1",
           head: "4be7c1d90a2f4be7c1d90a2f4be7c1d90a2f4be7",
           finding:
             "f1 error The unit suite fails at this head in the sign-in repair's work - auto-fix, waits on INF-3090",

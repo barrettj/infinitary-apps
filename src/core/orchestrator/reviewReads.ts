@@ -205,8 +205,15 @@ export class ReviewReads {
       !restarted &&
       facts.headSha === review.delivery?.headSha &&
       review.prompt.includes(facts.headSha)
-    )
-      return this.briefedRead(review, builder, facts);
+    ) {
+      const briefed = this.briefedRead(review, builder, facts);
+      // A brief worded for what its computer kept of a finding's wait at
+      // commission, which that computer's build no longer matches, is served
+      // again below, worded for the computer that takes it now.
+      const { noWaitsOn, ...rest } = facts;
+      const other = noWaitsOn ? rest : { ...rest, noWaitsOn: true as const };
+      if (briefed || !this.briefedRead(review, builder, other)) return briefed;
+    }
     const approval = currentCarefulApproval(builder);
     if (
       approval &&
