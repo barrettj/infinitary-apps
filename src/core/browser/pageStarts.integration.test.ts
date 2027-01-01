@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { belowTaskScore } from "../../../tests/helpers/belowTaskScore";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
+import { harness } from "../../../tests/helpers/taskBrowserStandIn";
 import { processRoots } from "../placed/processRoots";
 import { TASK_OOM_SCORE_ADJ } from "../taskPrograms";
 import { answerTarget, probeLoopback } from "./pageAnswers";
@@ -309,60 +310,65 @@ describe("a page's saved start", () => {
     }
   });
 
-  it("on Windows, runs nothing the environment has bash run first until its job holds the shell, keeps it off command lines, and gives it back to the command", async () => {
-    const folders = scratchDir("infinitary-page-starts-");
-    const early = join(folders, "early");
-    // Every value carries this, which no command line may show.
-    const token = "private-startup-value";
-    const hook = join(folders, `${token}.sh`);
-    writeFileSync(hook, `echo startup >> '${early}'\n`);
-    // A startup file, a function taking a builtin's name, and options, tracing through a prompt's command.
-    vi.stubEnv("BASH_ENV", hook);
-    vi.stubEnv("BASH_FUNC_read%%", `() { echo function >> '${early}'; : ${token}; }`);
-    vi.stubEnv("SHELLOPTS", "xtrace");
-    vi.stubEnv("BASHOPTS", "extglob");
-    vi.stubEnv("PS4", `$(echo trace >> '${early}')+ `);
-    const commandLine = (pid: number) => readFileSync(`/proc/${pid}/cmdline`, "utf8");
-    let before: string | undefined;
-    let waiting = "";
-    const starts = new PageStarts({
-      folderOf: (taskId) => join(folders, taskId),
-      // Bash stands in for Git Bash, which reads the same environment.
-      platform: "win32",
-      enterOf: () => "/bin/bash",
-      jobs: {
-        lead: (pid) => {
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-          before = existsSync(early) ? readFileSync(early, "utf8") : "";
-          waiting = commandLine(pid);
-          return "win:1";
+  // Linux's bash stands in for Git Bash's, both bash 5: a Mac's /bin/bash 3.2 reads no
+  // BASHOPTS, and the command lines are read from Linux's /proc.
+  it.runIf(process.platform === "linux")(
+    "on Windows, runs nothing the environment has bash run first until its job holds the shell, keeps it off command lines, and gives it back to the command",
+    async () => {
+      const folders = scratchDir("infinitary-page-starts-");
+      const early = join(folders, "early");
+      // Every value carries this, which no command line may show.
+      const token = "private-startup-value";
+      const hook = join(folders, `${token}.sh`);
+      writeFileSync(hook, `echo startup >> '${early}'\n`);
+      // A startup file, a function taking a builtin's name, and options, tracing through a prompt's command.
+      vi.stubEnv("BASH_ENV", hook);
+      vi.stubEnv("BASH_FUNC_read%%", `() { echo function >> '${early}'; : ${token}; }`);
+      vi.stubEnv("SHELLOPTS", "xtrace");
+      vi.stubEnv("BASHOPTS", "extglob");
+      vi.stubEnv("PS4", `$(echo trace >> '${early}')+ `);
+      const commandLine = (pid: number) => readFileSync(`/proc/${pid}/cmdline`, "utf8");
+      let before: string | undefined;
+      let waiting = "";
+      const starts = new PageStarts({
+        folderOf: (taskId) => join(folders, taskId),
+        // Bash stands in for Git Bash, which reads the same environment.
+        platform: "win32",
+        enterOf: () => "/bin/bash",
+        jobs: {
+          lead: (pid) => {
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+            before = existsSync(early) ? readFileSync(early, "utf8") : "";
+            waiting = commandLine(pid);
+            return "win:1";
+          },
+          holdsAll: () => true,
+          end: () => false,
+          started: () => undefined,
         },
-        holdsAll: () => true,
-        end: () => false,
-        started: () => undefined,
-      },
-    });
-    started.push(starts);
-    const port = await freePort();
-    const target = answerTarget(`http://127.0.0.1:${port}/`);
-    if (!target) throw new Error("no target");
-    const lines = join(folders, "lines");
-    const command = `read; shopt extglob >> '${early}'; cat /proc/$$/cmdline > '${lines}'; exit 3`;
-    const outcome = await starts.run("t1", startFor(port, command, 20_000, folders), target);
-    expect(before).toBe("");
-    expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
-    const after = readFileSync(early, "utf8");
-    for (const each of ["startup", "function", "trace"]) expect(after).toContain(each);
-    expect(after).toMatch(/extglob\s+on/);
-    // The shell waiting at the gate, and the command's own.
-    for (const line of [waiting, readFileSync(lines, "utf8")]) {
-      expect(line).toContain("-c");
-      expect(line).not.toContain(token);
-      expect(line).not.toContain("xtrace");
-    }
-  });
+      });
+      started.push(starts);
+      const port = await freePort();
+      const target = answerTarget(`http://127.0.0.1:${port}/`);
+      if (!target) throw new Error("no target");
+      const lines = join(folders, "lines");
+      const command = `read; shopt extglob >> '${early}'; cat /proc/$$/cmdline > '${lines}'; exit 3`;
+      const outcome = await starts.run("t1", startFor(port, command, 20_000, folders), target);
+      expect(before).toBe("");
+      expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
+      const after = readFileSync(early, "utf8");
+      for (const each of ["startup", "function", "trace"]) expect(after).toContain(each);
+      expect(after).toMatch(/extglob\s+on/);
+      // The shell waiting at the gate, and the command's own.
+      for (const line of [waiting, readFileSync(lines, "utf8")]) {
+        expect(line).toContain("-c");
+        expect(line).not.toContain(token);
+        expect(line).not.toContain("xtrace");
+      }
+    },
+  );
 
-  it("on Windows, stops only through its job or its shell's own handle, never by the shell's number, and keeps a job Windows would not end until a later stop ends it", async () => {
+  it("on Windows, stops only through its job or its shell's own handle, never by the shell's number, and keeps a job Windows would not end until a later stop of its browser ends it, with no browser open", async () => {
     const folders = scratchDir("infinitary-page-starts-");
     // Windows' taskkill, which finds a tree by its root's number, stands in here.
     const named = join(folders, "taskkill-named");
@@ -380,8 +386,8 @@ describe("a page's saved start", () => {
     };
     // The gate refused one start, and the other runs.
     for (const led of [undefined, "win:1"]) {
-      // Windows refuses twice to end the job, and then ends it: here, the shell's process group.
-      let refusals = 2;
+      // Windows refuses three times to end the job, and then ends it: here, the shell's process group.
+      let refusals = 3;
       const starts = new PageStarts({
         folderOf: (taskId) => join(folders, taskId),
         platform: "win32",
@@ -415,16 +421,21 @@ describe("a page's saved start", () => {
       } else {
         await expect.poll(() => existsSync(shell), { timeout: 5_000 }).toBe(true);
         const pid = Number(readFileSync(shell, "utf8"));
-        starts.stop("t1");
+        // The stops come through the task's browser, the captain's and the crewmate's.
+        const { browsers } = harness({ starts });
+        await browsers.forTask("t1").navigate({ url: "http://localhost:5173/" });
+        browsers.stopByCaptain("t1");
         expect(await running).toEqual({ kind: "stopped" });
-        // Its record stays: no start runs beside it, and the next stop ends it.
+        // Its record stays: no start runs beside it, trying again to end it first.
         const next = await starts.run("t1", startFor(port, "exit 0", 20_000, folders), target);
         expect(next).toMatchObject({ kind: "failed", exit: null });
         expect(readFileSync(join(folders, "t1", PAGE_START_LOG), "utf8")).toContain(
           "Windows would not end the programs",
         );
+        // With no browser left, the crewmate's stop tries again, and then the captain's ends it.
+        await browsers.forTask("t1").close();
         expect(alive(pid)).toBe(true);
-        starts.stop("t1");
+        browsers.stopByCaptain("t1");
         await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false);
       }
       await new Promise((resolve) => setTimeout(resolve, 500));

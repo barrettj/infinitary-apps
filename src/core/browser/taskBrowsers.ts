@@ -474,6 +474,7 @@ export class TaskBrowsers {
   /** The captain's Stop browser: its pages, history and site data go at once. */
   stopByCaptain(taskId: string): TaskBrowserCommandResult {
     if (!this.browsers.has(taskId)) {
+      this.stop(taskId);
       return { ok: false, text: "This task's browser is not running." };
     }
     this.stop(taskId, "captain");
@@ -1195,7 +1196,11 @@ export class TaskBrowsers {
    */
   private stop(taskId: string, why?: TaskBrowserStop, returned = false): void {
     const browser = this.browsers.get(taskId);
-    if (!browser) return;
+    // A build Windows would not end outlives its browser, and each stop tries again (`PageStarts.stop`).
+    if (!browser) {
+      this.options.starts?.stopWithBrowser(taskId);
+      return;
+    }
     const fact = why ? this.fact(taskId) : undefined;
     this.browsers.delete(taskId);
     this.keys.forget(taskId);

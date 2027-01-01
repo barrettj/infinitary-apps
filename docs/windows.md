@@ -155,7 +155,7 @@ Those are a Pi crewmate's and the first mate's shell commands from their start, 
   `BASHOPTS`) waits for that too,
   and a stop ends the job through its handle,
   never by the shell's PID,
-  trying again at the next stop where Windows would not end it.
+  trying again at the next stop of the task's browser, open or not, where Windows would not end it.
   The app's own reads, such as Antigravity's allowance, lead a job outside it.
   Where Windows refuses to make or limit any crew job, every command leads its own job alone, as before.
   A journey's isolated resources skip the crew job, so no journey's own app holds the machine's programs.

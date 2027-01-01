@@ -926,6 +926,7 @@ export class CrewmateCommands {
       );
     }
     if (!this.core.browsers.has(taskId)) {
+      this.core.stop(taskId);
       this.core.stopped.delete(taskId);
       return { text: "No browser is open for this task." };
     }

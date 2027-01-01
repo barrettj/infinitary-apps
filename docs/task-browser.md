@@ -1357,7 +1357,8 @@ through the job's handle, or the shell's own where Windows made no job,
 never by a PID an unrelated program may have taken since, as `taskkill /T` would (`docs/windows.md`,
 "Task programs under one memory ceiling").
 Where Windows would not end the job, the host keeps the start's record and says so in the app's log:
-the next stop tries again, and until then no start runs for the task, its log saying why.
+the next stop of the task's browser tries again, the captain's or the crewmate's, even with no browser open,
+and until then no start runs for the task, its log saying why.
 Where Windows makes no such job, or the job does not hold them all, the shell runs nothing and exits,
 and the start fails at once with the reason in its log, as when its folder is gone,
 since a stop could not end what it would start.
@@ -2750,7 +2751,7 @@ a Windows start's command waiting until its shell leads its job and reading no i
 and running nothing, saying why, where Windows made no job or the job would not hold the shell and all it started,
 what the environment has bash run first waiting for the job, off every command line, and then running in the command's shell,
 a Windows stop going only through the job or the shell's own handle, never `taskkill` by the shell's PID,
-and a job Windows would not end kept, with no start beside it, until the next stop ends it,
+and a job Windows would not end kept, with no start beside it, until a later stop of its browser ends it with no browser open,
 and a wait that runs out stopping its group,
 and a start whose folder is gone failing at once with the reason in its log,
 the corrected start then running;
