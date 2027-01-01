@@ -1107,6 +1107,7 @@ export class Reviews {
     // the builder has not heard yet, as behind a crew stop, is taken back.
     const waits = keptWaits(
       this.options.tasks,
+      builder.id,
       (this.options.tasks.get(builder.id)?.delivery?.liveValidation?.reviews ?? []).filter(
         (entry) => entry.reviewer === task.id,
       ),
@@ -1399,7 +1400,7 @@ export class Reviews {
    * or a return still waiting for the builder's computer.
    */
   private handedBack(review: TaskRecord, builder: TaskRecord): boolean {
-    const answer = this.answerOnce(review, builder);
+    const answer = this.answerOnce(review, builder, this.answerSlot(review, builder));
     return (
       !this.assignedAsRead(review, builder) ||
       this.lostReturns.has(builder.id) ||
@@ -1447,11 +1448,13 @@ export class Reviews {
   }
 
   /**
-   * The newest review verdict a builder knows, named by when it was recorded:
-   * none while a verdict's findings, or the word of one that waits on other
-   * work, still wait for it to read them. Findings
+   * The newest review verdict a builder knows, named by when it was recorded,
+   * or by the newest close since of a task it keeps a finding waiting on
+   * (`answerSlot`): none while a verdict's findings, or the word of one that
+   * waits on other work, still wait for it to read them. Findings
    * the lane set aside are the first mate's to pass on and wait no longer. A
-   * report answers only the verdict its builder knew when it wrote it.
+   * report answers only the verdict, and the wait's end, its builder knew
+   * when it wrote it, however late its return is read.
    */
   verdictHeard(builderId: string): number | undefined {
     const waits = this.host.unheardRows(builderId).some(({ facts }) => {
@@ -1461,7 +1464,9 @@ export class Reviews {
         inner?.kind === "finding-waits"
       );
     });
-    return waits ? undefined : this.options.tasks.get(builderId)?.delivery?.reviewedAt;
+    const builder = this.options.tasks.get(builderId);
+    if (waits || !builder) return undefined;
+    return this.answerSlot(this.options.tasks.graph.verdictReviewOf(builder), builder);
   }
 
   /**
@@ -1505,25 +1510,41 @@ export class Reviews {
   }
 
   /**
-   * The once name of a builder's answer returned at the version its open
-   * review's findings verdict read: one per review and verdict, the verdict
-   * named by when it was recorded, and one more each time a task that
-   * verdict keeps a finding waiting on closes after it (`keptWaits`), so the
-   * builder's result once that work landed returns even when its earlier
-   * answer to the wait already went. None for a blocked or passed verdict,
-   * or one another review recorded.
+   * Which answer of the builder's at the same version `review`'s findings
+   * verdict takes now: when that verdict was recorded, or once a task it
+   * keeps a finding waiting on closed after it (`keptWaits`), when the newest
+   * such close was, so the builder's result once that work landed returns
+   * even when its earlier answer to the wait already went. The verdict's
+   * time for any other verdict.
    */
-  private answerOnce(review: TaskRecord, builder: TaskRecord): string | undefined {
+  private answerSlot(review: TaskRecord | undefined, builder: TaskRecord): number | undefined {
     const at = builder.delivery?.reviewedAt;
-    if (builder.delivery?.reviewVerdict !== "findings" || !at) return undefined;
-    if (this.options.tasks.graph.verdictReviewOf(builder)?.id !== review.id) return undefined;
+    if (!review || builder.delivery?.reviewVerdict !== "findings" || !at) return at;
     const own = (builder.delivery.liveValidation?.reviews ?? []).filter(
       (entry) => entry.reviewer === review.id,
     );
-    const landed = keptWaits(this.options.tasks, own).flatMap(({ carrier }) =>
+    const landed = keptWaits(this.options.tasks, builder.id, own).flatMap(({ carrier }) =>
       TaskService.isClosed(carrier) && (carrier.closedAt ?? 0) > at ? [carrier.closedAt ?? 0] : [],
     );
-    return `${ANSWER_ONCE}${review.id}:${at}${landed.length ? `:${Math.max(...landed)}` : ""}`;
+    return Math.max(at, ...landed);
+  }
+
+  /**
+   * The once name of a builder's answer returned at the version its open
+   * review's findings verdict read, for the answer slot it knew (`slot`,
+   * `answerSlot`): one per review and verdict, the verdict named by when it
+   * was recorded, and one more for each close of a task it waits on since.
+   * None for a blocked or passed verdict, or one another review recorded.
+   */
+  private answerOnce(
+    review: TaskRecord,
+    builder: TaskRecord,
+    slot: number | undefined,
+  ): string | undefined {
+    const at = builder.delivery?.reviewedAt;
+    if (builder.delivery?.reviewVerdict !== "findings" || !at) return undefined;
+    if (this.options.tasks.graph.verdictReviewOf(builder)?.id !== review.id) return undefined;
+    return `${ANSWER_ONCE}${review.id}:${at}${slot !== undefined && slot > at ? `:${slot}` : ""}`;
   }
 
   /**
@@ -1540,6 +1561,7 @@ export class Reviews {
    * captain's answer or click decides, and a reread then would re-review
    * a version the captain holds. A report whose builder had `heard` no more
    * than an earlier verdict is `early`: it answers none of these findings.
+   * One that heard this verdict answers the slot it heard (`answerSlot`).
    */
   answerReturn(
     builder: TaskRecord,
@@ -1551,10 +1573,10 @@ export class Reviews {
     // A change waiting in the backlog returns no version to review until a recorded start (#357).
     if (builder.status === "active" && builder.backlogSince != null) return "backlog";
     if (!answer) return "held";
-    const once = this.answerOnce(review, builder);
+    const once = this.answerOnce(review, builder, heard);
     if (!once) return undefined;
     if (this.captainDecides(review, builder)) return "captain";
-    if (heard !== builder.delivery?.reviewedAt) return "early";
+    if (heard === undefined || heard < (builder.delivery?.reviewedAt ?? 0)) return "early";
     return this.options.inbox.woken(review.id, once) ? "spent" : "due";
   }
 
@@ -1659,7 +1681,7 @@ export class Reviews {
     if (!answered && unchanged) {
       const due = this.answerReturn(builder, true, heard);
       if (due !== "due") return due ?? "none";
-      once = this.answerOnce(review, builder) ?? once;
+      once = this.answerOnce(review, builder, heard) ?? once;
     } else if (this.options.inbox.woken(review.id, once)) {
       // The steer records its once name but enqueues regardless: a second
       // report at a version already returned would be read again, as a

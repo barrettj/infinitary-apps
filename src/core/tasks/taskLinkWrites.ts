@@ -280,7 +280,17 @@ export class TaskLinkWrites {
     at: number,
   ): boolean {
     try {
-      this.insertLink(next.fromId, next.toId, "blocks", actor, at, link.holdsMerge, link.createdAt);
+      const created = this.insertLink(
+        next.fromId,
+        next.toId,
+        "blocks",
+        actor,
+        at,
+        link.holdsMerge,
+        link.createdAt,
+      );
+      // The wait joins one that stands already: each writer's claim stays on it.
+      if (!created) this.claimWait(next.fromId, next.toId, at);
     } catch (caught) {
       if (caught instanceof TaskGraphRefusal) return false;
       throw caught;

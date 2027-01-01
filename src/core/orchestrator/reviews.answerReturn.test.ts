@@ -15,6 +15,7 @@ import {
   typedReview,
 } from "../../../tests/helpers/crewHarness";
 import { gitRepo } from "../../../tests/helpers/crewHarnessGit";
+import { declareFirstmateSteps } from "../../../tests/helpers/firstmateStepStory";
 import { standingApproval } from "../../../tests/helpers/settleHarness";
 import { seedDelivery } from "../../../tests/helpers/taskDelivery";
 import { CLOSE_CARD_TOOL, EMIT_CARD_TOOL } from "../pi/cardTool";
@@ -1451,7 +1452,8 @@ describe("a finding whose cause another open task owns", () => {
   // A reviewer that corrects the task it named, drops the wait or clears the
   // review leaves no link of its own behind to refuse the merge card, also
   // once its wait moved on with the work; a link it did not write, or one
-  // the builder's report or the first mate named again since, stays.
+  // the builder's report or the first mate named again since, stays, and so
+  // does one another wait joined when its work moved on.
   it("ends the waits the review no longer names, moved or not, and keeps the ones others claim", async () => {
     const env = await reviewedBuilder();
     try {
@@ -1463,6 +1465,10 @@ describe("a finding whose cause another open task owns", () => {
       const carrier = open("carrier", "Carry on the fixture repair");
       const again = open("again", "Repair the speech settings");
       const before = open("before", "Move the speech settings");
+      const mine = open("mine", "Repair the speech recorder");
+      const taken = open("taken", "Carry on the recorder repair");
+      const shipped = open("shipped", "Ship the recorder's first slice");
+      const rest = open("rest", "Finish the recorder's other slices");
       // A wait the change had before any review named it.
       tasks.graph.linkWaits(taskId, [before.id], "firstmate");
       const waits = () =>
@@ -1485,20 +1491,36 @@ describe("a finding whose cause another open task owns", () => {
       await env.builderReports(
         "call",
         "The speech test fails in the fixture repair's work, and this change waits on the speech test repair.",
-        [named.key || named.id],
+        [named.key, mine.key, shipped.key],
       );
       await env.reverdict([
         { ...F1, waitsOn: corrected.key },
         { ...F1, id: "F3", waitsOn: again.key },
+        { ...F1, id: "F5", waitsOn: taken.key },
+        { ...F1, id: "F6", waitsOn: rest.key },
       ]);
-      expect(waits()).toEqual(["again", "before", "corrected", "named"]);
+      expect(waits()).toEqual([
+        "again",
+        "before",
+        "corrected",
+        "mine",
+        "named",
+        "rest",
+        "shipped",
+        "taken",
+      ]);
 
       // The fixture repair's work moves on to another task, its wait with it,
-      // and the first mate writes the settings wait again as its own.
+      // and the first mate writes the settings wait again as its own. The
+      // builder's own waits move on to the tasks the review already waits
+      // on: the recorder repair is replaced, and the shipped slice's
+      // after-merge step hands its wait to the rest of the work.
       tasks.graph.link(corrected.id, carrier.id, "replaced-by", "firstmate");
       tasks.graph.link(again.id, taskId, "blocks", "firstmate");
+      tasks.graph.link(mine.id, taken.id, "replaced-by", "firstmate");
+      expect(tasks.graph.carryWait(shipped.id, taskId, rest.id, "host", Date.now())).toBe(true);
       await tick();
-      expect(waits()).toEqual(["again", "before", "carrier", "named"]);
+      expect(waits()).toEqual(["again", "before", "carrier", "named", "rest", "taken"]);
 
       await env.builderReports("call", "The suite passed at this version.");
       await reviewTurn({ tasks, specs }, reviewer, 1, reviewId, "verdict: pass\nrisk: low", {
@@ -1507,7 +1529,7 @@ describe("a finding whose cause another open task owns", () => {
       });
       await tick();
       expect(tasks.get(taskId)?.delivery?.liveValidation?.reviews.at(-1)?.code).toBe("clear");
-      expect(waits()).toEqual(["again", "before", "named"]);
+      expect(waits()).toEqual(["again", "before", "named", "rest", "taken"]);
     } finally {
       env.repo.dispose();
     }
@@ -1562,6 +1584,111 @@ describe("a finding whose cause another open task owns", () => {
       await expect(env.recordReview([F1])).rejects.toThrow(
         "Finding F1 already went to the builder as auto-fix at this version",
       );
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // A report whose turn ends only after the other work landed answers what
+  // its builder knew when it made it: the wait still running, whose answer
+  // already went. The result the builder reports once it lands returns, once.
+  it("returns the result reported after a wait ended, not a report made before it", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks, taskId, specs, supervisor, builder } = env;
+      const owner = seedTask(tasks, {
+        id: "owner",
+        title: "Repair the failing speech test",
+        status: "running",
+      });
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      await env.reverdict([{ ...F1, waitsOn: owner.key }]);
+      const waiting = "F1 waits on the other repair; nothing to commit yet.";
+      await env.builderReports("call", waiting);
+      expect(env.rereads().at(-1)).toContain(waiting);
+      const rereads = env.rereads().length;
+      await endTurn(env.reviewer, env.reviewId);
+
+      const turns = builder.promptCalls.length;
+      await supervisor.steer.steerCrewmate(taskId, "Say where F1 stands.");
+      await vi.waitFor(() => expect(builder.promptCalls).toHaveLength(turns + 1));
+      const before = "Still waiting on the other repair; nothing new to commit.";
+      await specs[0]?.onReport?.(before);
+      tasks.close(owner.id, { status: "done", reason: "merged", actor: "captain" });
+      await supervisor.watch.sweepGates(Date.now());
+      await reportTurn(builder, taskId, before);
+      await tick();
+      expect(env.rereads()).toHaveLength(rereads);
+
+      const still = "The speech test still fails at this version with the repair landed.";
+      await env.builderReports("call", still);
+      expect(env.rereads()).toHaveLength(rereads + 1);
+      expect(env.rereads().at(-1)).toContain(still);
+      await env.builderReports("call", "Nothing new at this version.");
+      expect(env.rereads()).toHaveLength(rereads + 1);
+    } finally {
+      env.repo.dispose();
+    }
+  });
+
+  // A slice that merges hands the rest of its work, and the change's wait on
+  // it, to an after-merge step with no replacement between them: the
+  // finding waits on that step from then on, so the slice's merge ends no
+  // wait, the reviewer may keep naming the slice, and the step's close
+  // returns the builder's result at the same version once.
+  it("keeps a finding waiting on the after-merge step its work moved to", async () => {
+    const env = await reviewedBuilder();
+    try {
+      const { tasks, taskId, supervisor, builder, specs } = env;
+      const open = (id: string, title: string) => seedTask(tasks, { id, title, status: "running" });
+      const slice = open("slice", "Ship the speech test's first slice");
+      const rest = open("rest", "Finish the speech test repair");
+      await env.builderReports(
+        "call",
+        "F1 fails in the speech test the other repair owns; nothing to commit.",
+      );
+      await env.reverdict([{ ...F1, waitsOn: slice.key }]);
+      const waiting = "F1 waits on the other repair; nothing to commit yet.";
+      await env.builderReports("call", waiting);
+      expect(env.rereads().at(-1)).toContain(waiting);
+      await endTurn(env.reviewer, env.reviewId);
+
+      declareFirstmateSteps(tasks, slice.id, [
+        { task: rest.key, holds: [tasks.get(taskId)?.key ?? taskId] },
+      ]);
+      tasks.close(slice.id, { status: "done", reason: "merged", actor: "captain" });
+      await supervisor.watch.sweepGates(Date.now());
+      await tick();
+      expect(tasks.graph.waitingOn(taskId).map((task) => task.id)).toEqual([rest.id]);
+      // Its result while the step still runs answers nothing new.
+      const rereads = env.rereads().length;
+      await env.builderReports("call", "The speech test still fails at this version.");
+      expect(env.rereads()).toHaveLength(rereads);
+
+      // The reviewer keeps naming the slice; the builder hears the step it waits on now.
+      await env.reverdict([{ ...F1, waitsOn: slice.key }]);
+      expect(env.waits().at(-1)).toContain(`waiting on ${rest.key} "${rest.title}"`);
+      await env.builderReports("call", waiting);
+      expect(env.rereads()).toHaveLength(rereads + 1);
+      await endTurn(env.reviewer, env.reviewId);
+
+      const turns = builder.promptCalls.length;
+      tasks.close(rest.id, { status: "done", reason: "merged", actor: "captain" });
+      await supervisor.watch.sweepGates(Date.now());
+      await tick();
+      expect(builder.promptCalls).toHaveLength(turns + 1);
+      const still = "The speech test still fails at this version with the rest landed.";
+      await specs[0]?.onReport?.(still);
+      await reportTurn(builder, taskId, still);
+      await tick();
+      expect(env.rereads()).toHaveLength(rereads + 2);
+      expect(env.rereads().at(-1)).toContain(still);
+      await env.builderReports("call", "Nothing new at this version.");
+      expect(env.rereads()).toHaveLength(rereads + 2);
+      expect(env.asks()).toEqual([]);
     } finally {
       env.repo.dispose();
     }

@@ -1133,7 +1133,8 @@ A finding the builder cannot fix at the reviewed version because an open task ot
 The usual case is a check the project requires before a push that failed at the exact head in work that task is fixing, such as a failing test it owns.
 No captain's answer clears such a failure, so it is never a question, and sending the builder the same fix again would only be refused (#2120).
 The record refuses `waitsOn` anywhere but on an auto-fix finding at error or warning, since a question or a note waits on no task.
-It refuses a key that is no task, a closed task, the change itself or its review, resolving a replaced task to the one carrying its work as a report's `waits_on` does.
+It refuses a key that is no task, a closed task, the change itself or its review, resolving a replaced task to the one carrying its work as a report's `waits_on` does,
+and a task whose wait of the change's moved on to another, as by a shipped slice's after-merge step, to that one (`waitTarget`).
 The host then records the verdict and,
 in the same write,
 a `blocks` link from that task to the change,
@@ -1144,7 +1145,8 @@ A link keeps that time when its wait moves on to the task carrying the work, by 
 The same write ends each link this reviewer's earlier records added that still stands and that the new record no longer names, while that task is open,
 as when the reviewer corrects the task, drops the wait or clears the review.
 A link that stood before a review named it, or that anyone wrote or named again since, is no record's alone and stays,
-as when the builder's own report names that wait: the graph's writer keeps when a writer named a wait whose link already stood (`TaskDelivery.waitClaims`).
+as when the builder's own report names that wait: the graph's writer keeps when a writer named a wait whose link already stood (`TaskDelivery.waitClaims`),
+and when a wait that moves on joins one that stands there already (`TaskLinkWrites.moveWait`).
 A wait the change declared itself keeps its link too, as a baseline wait of a failed check or a merge it needs, which ending the link would clear.
 The report that carries the review is taken in that same write, so a refused report leaves neither the record nor the links, and the review becomes the turn's verdict only once its report is taken.
 The finding keeps holding the change, since it blocks as any error or warning does, and the link holds its start and merge until that task closes.
@@ -1173,6 +1175,8 @@ The builder hears when that task closes, as with any wait, and runs the check ag
 Its report of a new version returns to the reviewer as any new head does, and a report with a new result at the same version returns once per verdict as an answer,
 and once more after that task closed since the verdict, even when its answer to the wait already went (`Reviews.answerOnce`);
 the captain's turn still returns none, and a later report before a new verdict is not returned.
+Which of those a report answers is what its builder knew when it made it (`Reviews.verdictHeard`, kept with a report a restart gives its turn again),
+so a report made before that task closed answers the wait still running, however late its return is read.
 The reviewer then reads the new result at that version, with the check's result the push condition names.
 A home on an older build drops the field,
 so a computer that runs work refuses such a report before sending it,
@@ -1183,7 +1187,8 @@ each worded for the computer that takes it:
 the first brief when it is written (`fitBriefWaits`),
 a restarted review's saved brief when it is served again,
 its review section recognized in either words,
-and a brief or handoff still on the lane when it is delivered (`fitWaitWords`):
+and a brief or handoff still on the lane when it is delivered (`fitWaitWords`),
+a brief that carries the captain's pictures reworded beside them, which stay as they are:
 they tell its reviewer to leave such a finding unrecorded,
 report with no validation and name that task and the finding to the first mate,
 and the #2120 refusal there names that way on too (`review-finding-waits-on.md`).
@@ -1193,6 +1198,8 @@ a refused report that writes nothing,
 the link and the links a later record or a clear ends, moved on or not, beside the ones it keeps, a builder's report of the same wait included,
 no card handoff and the builder's one word of each waiting finding,
 a result after the owner closed that returns though the builder's answer to the wait went, the fix sent again, and refused after that,
+a report made before the owner closed whose return is read after it,
+a wait a shipped slice's after-merge step took on,
 both returns,
 and the owner's landing that resumes the builder while the change stays held until the review clears the revised version.
 `reviews.crewStop.test.ts` holds the word taken back, behind a stop and queued behind a busy turn.
@@ -1201,7 +1208,8 @@ and the owner's landing that resumes the builder while the change stays held unt
 and `reviews.wakes.test.ts` the whole first prompt and the card handoff worded for that computer,
 whether or not the change can be read,
 and a conversation restarted past its limit served the assignment at the head there now,
-whichever words its brief was minted in.
+whichever words its brief was minted in,
+and a brief with the captain's pictures sent again after a failed first turn, its pictures with it, and once more past the limit, its pictures alone.
 
 ### When a change outgrows its plan
 

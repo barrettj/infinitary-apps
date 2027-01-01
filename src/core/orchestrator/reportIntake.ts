@@ -615,7 +615,7 @@ export class ReportIntake {
       if (!finding.waitsOn) continue;
       // i18n-exempt: refusal served only to the reviewer crewmate
       const refused = `Live validation refused: nothing was recorded. Finding ${finding.id} waits on ${finding.waitsOn}`;
-      const target = waitTarget(this.options.tasks, finding.waitsOn);
+      const target = waitTarget(this.options.tasks, finding.waitsOn, builder.id);
       if (!target)
         throw new Error(
           `${refused}, which is no task. Search with ${appTool("tasks")} and pass its key.`,
@@ -1234,7 +1234,7 @@ export class ReportIntake {
     }
     const ids: string[] = [];
     for (const ref of refs) {
-      const target = waitTarget(this.options.tasks, ref);
+      const target = waitTarget(this.options.tasks, ref, task.id);
       if (!target) {
         throw new Error(unknownWaitRefusal(ref));
       }

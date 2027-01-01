@@ -39,6 +39,7 @@ import { CrewServing } from "./crewServing";
 import { CrewTurnReports } from "./crewTurnReports";
 import { isSignInFailure } from "./crewTurnSignIn";
 import { updatePauseLine } from "./crewUpdates";
+import { briefWords, reviseBriefWords } from "./findingWaits";
 import { HeldWords } from "./heldWords";
 import { recordInstall } from "./installRecord";
 import { type BriefPart, briefText } from "./intentBrief";
@@ -977,20 +978,23 @@ export class CrewTurns {
       if (recoverContext) {
         // Its words never reached a conversation that goes on: they go
         // again, due now, as the fresh conversation's first turn - all but
-        // the brief, which the restart's own words already serve whole.
+        // the brief, which the restart's own words already serve whole. A
+        // brief reworded for the computer that took it is still that brief
+        // (`fitWaitWords`), and the captain's pictures it carries go again alone.
         const brief = this.renewals.servedBrief(task.id);
-        const told = inFlight.filter((id) => {
-          const row = this.core.options.inbox.get(id);
-          // A brief reworded for the computer that took it is still that brief (`fitWaitWords`).
+        const rows = inFlight.flatMap((id) => this.core.options.inbox.get(id) ?? []);
+        const briefs = rows.filter((row) => {
+          const words = briefWords(row);
           return (
             brief !== undefined &&
-            row?.facts === undefined &&
-            row?.text !== undefined &&
-            fitBriefWaits(row.text, true) === fitBriefWaits(brief, true)
+            words !== undefined &&
+            fitBriefWaits(words, true) === fitBriefWaits(brief, true)
           );
         });
+        const told = briefs.flatMap((row) => (row.facts ? [] : [row.id]));
         this.core.options.inbox.ack(told);
         this.core.options.inbox.reparkUndelivered(inFlight.filter((id) => !told.includes(id)));
+        for (const row of briefs) if (row.facts) reviseBriefWords(this.core.options.inbox, row, "");
       } else if (overflowed) {
         // They are in the conversation that overflowed, and sending them
         // into it again only fails again: the first mate hears below.
