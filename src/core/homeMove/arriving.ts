@@ -146,6 +146,16 @@ const WRITTEN_ALONE = [
 ] as const;
 /** Kept once this computer undid a move with nobody asking (`undoOwed`), for the old home's next ask of it. */
 const UNDONE_FILE = "undone.json";
+export const HAND_OVER_SAVE_MS = 120_000;
+const HAND_OVER_STOP_MS = HAND_OVER_SAVE_MS + 20_000;
+// i18n-exempt: an older home shows the wire refusal as-is; a newer one translates it.
+export const WORK_STOP_CANCELLED = "The move was cancelled while the destination stopped its work.";
+export const WORK_STOP_TIMED_OUT = "The destination did not stop its work in time.";
+class WorkStopInterruption extends Error {
+  constructor(readonly causeCode: typeof WORK_STOP_CANCELLED | typeof WORK_STOP_TIMED_OUT) {
+    super(causeCode);
+  }
+}
 /**
  * How long an undo that is not done waits before this computer tries it
  * again with nobody asking. An old home in reach asks every two seconds, so
@@ -237,8 +247,10 @@ export type HandOverHost = {
   workDir: string;
   /** The service's device id, as the first mate's record lists it; null when it has none. */
   deviceId: () => string | null;
-  /** Stops each conversation and sign-in it holds where nothing is lost; none loads again until `resume`. */
+  /** Stops each conversation and sign-in before any of their files move. */
   stop: () => Promise<void>;
+  /** The safe save and all closes must finish within this one budget. */
+  stopMs?: number;
   /** The arrive was undone: it takes its own work up again. */
   resume: () => void;
   /**
@@ -278,6 +290,9 @@ export class IncomingHomeMove {
   private readonly arriving = new Map<string, Promise<Arrived>>();
   /** Where each running arrive stands, by move, as `inf:home:arrive-steps` answers it. */
   private readonly steps = new Map<string, HomeArriveStep>();
+  private readonly stoppingWork = new Map<string, AbortController>();
+  /** Work can load again only after the rest of the destination's record is restored. */
+  private readonly resumeWork = new Set<string>();
   /** Each move's abandon while it runs, so a re-ask or an arrive never settles it twice. */
   private readonly abandoning = new Map<string, Promise<Abandoned>>();
   /** Each move's undo while it runs, whoever asked: a second ask waits for it. */
@@ -334,7 +349,14 @@ export class IncomingHomeMove {
           ...(signal ? { signal } : {}),
         });
       case HOME_ABANDON_ORDER: {
-        const [{ move, cancelled }] = homeMoveOrders[HOME_ABANDON_ORDER].request.parse(args);
+        const [{ move, cancelled, cancelWorkStop }] =
+          homeMoveOrders[HOME_ABANDON_ORDER].request.parse(args);
+        if (cancelWorkStop) {
+          const stopping = this.stoppingWork.get(move);
+          if (!stopping) return Promise.resolve({ dropped: false });
+          stopping.abort(new WorkStopInterruption(WORK_STOP_CANCELLED));
+          return Promise.resolve({ dropped: false, cancelling: true });
+        }
         return this.abandon(move, cancelled === true, signal);
       }
       case HOME_LOCK_ORDER: {
@@ -558,7 +580,10 @@ export class IncomingHomeMove {
         if (!(await this.undo(move)).done) continue;
         // No old home asks after a takeover; a move's is told the next time it asks.
         if (alone) await rm(this.dirOf(move), { recursive: true, force: true });
-        else writePrivate(join(this.dirOf(move), UNDONE_FILE), "{}\n");
+        else {
+          const marker = join(this.dirOf(move), UNDONE_FILE);
+          if (!existsSync(marker)) writePrivate(marker, "{}\n");
+        }
       } catch (caught) {
         // i18n-exempt: a line of the work log, never shown
         this.options.log(`could not undo a move yet: ${String(caught)}`);
@@ -693,7 +718,25 @@ export class IncomingHomeMove {
     rmSync(stepLog.path, { force: true });
     state.handOver = { steps: [] };
     keep();
-    await host.stop();
+    const stopping = new AbortController();
+    const stoppedWaiting = Promise.withResolvers<never>();
+    stopping.signal.addEventListener("abort", () => stoppedWaiting.reject(stopping.signal.reason), {
+      once: true,
+    });
+    this.stoppingWork.set(move, stopping);
+    this.steps.set(move, { phase: "starting", stoppingWork: true });
+    const limit = setTimeout(
+      () => stopping.abort(new WorkStopInterruption(WORK_STOP_TIMED_OUT)),
+      host.stopMs ?? HAND_OVER_STOP_MS,
+    );
+    try {
+      await Promise.race([host.stop(), stoppedWaiting.promise]);
+      stopping.signal.throwIfAborted();
+    } finally {
+      clearTimeout(limit);
+      this.stoppingWork.delete(move);
+      this.steps.set(move, { phase: "starting" });
+    }
     // The steps stay out of `state`: each later `keep` rewrites `arriving.json` whole.
     const journal = new HandOverJournal(
       [],
@@ -1093,7 +1136,7 @@ export class IncomingHomeMove {
       }
       delete state.handOver;
       keep();
-      this.options.handOver?.resume();
+      this.resumeWork.add(move);
     }
     if (state.aside) {
       const added = state.addingAddress ? [ADDED_ADDRESS_PATH] : [];
@@ -1120,9 +1163,10 @@ export class IncomingHomeMove {
       keep();
     }
     restoreAside(homeData, move, [...ALSO_ASIDE, ADDED_ADDRESS_PATH]);
-    rmSync(join(dir, ARRIVING_FILE), { force: true });
     rmSync(join(dir, HAND_OVER_STEPS_FILE), { force: true });
     rmSync(join(dir, OPENED_FILE), { force: true });
+    rmSync(join(dir, ARRIVING_FILE), { force: true });
+    if (this.resumeWork.delete(move)) this.options.handOver?.resume();
     this.options.log(`undid a move that did not finish: ${move}`);
     return "none";
   }
@@ -1318,9 +1362,9 @@ export class IncomingHomeMove {
       if (settled) return settled;
       signal?.throwIfAborted();
       if (!(await this.undo(order.move)).done) throw new Error(STILL_UNDOING);
-      throw new Error(CUT_SHORT);
+      throw undoneReason(dir);
     }
-    if (await pathExists(join(dir, UNDONE_FILE))) throw new Error(CUT_SHORT);
+    if (await pathExists(join(dir, UNDONE_FILE))) throw undoneReason(dir);
     const files = join(dir, ARRIVING_FILES);
     const linesFile = join(files, HOME_MOVE_MANIFEST_LINES);
     const manifestFile = existsSync(linesFile) ? linesFile : join(files, HOME_MOVE_MANIFEST);
@@ -1482,6 +1526,18 @@ export class IncomingHomeMove {
       if (state.login) this.tellMoved(manifest.name);
       await this.startHere(order.move);
     } catch (caught) {
+      if (caught instanceof WorkStopInterruption) {
+        try {
+          writePrivate(
+            join(dir, UNDONE_FILE),
+            `${JSON.stringify({ workStop: caught.causeCode })}\n`,
+          );
+        } catch (error) {
+          // i18n-exempt: a line of the work log, never shown
+          this.options.log(`could not keep the move's refusal for a retry: ${String(error)}`);
+        }
+        this.options.log(caught.message);
+      }
       await this.undo(order.move);
       throw caught;
     }
@@ -1608,6 +1664,20 @@ export class IncomingHomeMove {
       }
     return { to, cloned: whole };
   }
+}
+
+/** A re-ask after the worker restarted still hears why its shutdown did not finish. */
+function undoneReason(dir: string): Error {
+  try {
+    const { workStop } = JSON.parse(readFileSync(join(dir, UNDONE_FILE), "utf8")) as {
+      workStop?: unknown;
+    };
+    if (workStop === WORK_STOP_TIMED_OUT || workStop === WORK_STOP_CANCELLED)
+      return new WorkStopInterruption(workStop);
+  } catch {
+    // Older undo markers carry no reason.
+  }
+  return new Error(CUT_SHORT);
 }
 
 /** Clones a project again from one of its remotes; false when it could not, leaving nothing. */

@@ -367,6 +367,8 @@
   },
   "devicesMoveStepChecked": "已檢查 {done}/{total} 個檔案",
   "devicesMoveStepCloning": "正在複製第 {done}/{total} 個專案",
+  "devicesMoveStepStoppingWork": "正在停止目的電腦上的工作",
+  "devicesMoveWorkStopTimedOut": "目的電腦未能及時停止工作。",
   "devicesMoveStepCopied": "{done}/{total}",
   "devicesMoveStepCopy": "複製紀錄",
   "devicesMoveStepFiles": {

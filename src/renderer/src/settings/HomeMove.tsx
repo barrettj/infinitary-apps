@@ -18,7 +18,7 @@ export function leaveLine(leave: MoveLeave): string {
   return m.settingsDevicesMoveLeavesBoth();
 }
 
-/** The steps after which the first mate is already stopping: no cancel from there. */
+/** The old home is stopping or stopped; the destination decides whether it can cancel. */
 const PAST_CANCEL: readonly HomeMoveProgress["stage"][] = ["stopping", "arriving", "moved"];
 const ENDED: readonly HomeMoveProgress["stage"][] = ["moved", "failed", "cancelled"];
 
@@ -279,6 +279,7 @@ export function HomeMoveQuestion({
   const count = ours ? countOf(ours) : null;
   const panel = ours?.move ? ours : null;
   const stopped = ours?.stage === "failed" || ours?.stage === "cancelled";
+  const stoppingWork = ours?.stage === "arriving" && ours.move?.steps.at(-1)?.stoppingWork === true;
   const sure = running && ours.startHere && sureShown;
   const actions = (
     <>
@@ -302,7 +303,7 @@ export function HomeMoveQuestion({
           </Button>
         )
       ) : running ? (
-        !PAST_CANCEL.includes(ours.stage) && (
+        (!PAST_CANCEL.includes(ours.stage) || stoppingWork) && (
           <Button variant="ghost" size="sm" {...pendingWhile(ending === "cancel")} onClick={cancel}>
             {m.settingsDevicesMoveCancel()}
           </Button>
@@ -392,7 +393,7 @@ export function HomeMoveQuestion({
               {sureLine}
             </>
           }
-          {...(stopped
+          {...(stopped || stoppingWork
             ? {}
             : {
                 foot:

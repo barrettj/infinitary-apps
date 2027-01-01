@@ -367,6 +367,8 @@
   },
   "devicesMoveStepChecked": "{total} 件中 {done} 件のファイルを確認済み",
   "devicesMoveStepCloning": "プロジェクト {total} 件中 {done} 件目をクローンしています",
+  "devicesMoveStepStoppingWork": "移動先のコンピュータで作業を停止しています",
+  "devicesMoveWorkStopTimedOut": "移動先のコンピュータで作業を時間内に停止できませんでした。",
   "devicesMoveStepCopied": "{total} 中 {done}",
   "devicesMoveStepCopy": "記録をコピーする",
   "devicesMoveStepFiles": {

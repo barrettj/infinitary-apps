@@ -397,6 +397,8 @@
   },
   "devicesMoveStepChecked": "فُحص {done} من {total} ملف",
   "devicesMoveStepCloning": "يجري استنساخ المشروع {done} من {total}",
+  "devicesMoveStepStoppingWork": "يجري إيقاف العمل على الكمبيوتر الوجهة",
+  "devicesMoveWorkStopTimedOut": "لم يتوقف العمل على الكمبيوتر الوجهة في الوقت المحدد.",
   "devicesMoveStepCopied": "{done} من {total}",
   "devicesMoveStepCopy": "نسخ السجل",
   "devicesMoveStepFiles": {

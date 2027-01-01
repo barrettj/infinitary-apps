@@ -11,7 +11,13 @@ import {
   moveShare,
 } from "@shared/homeMove";
 import { describe, expect, it, vi } from "vitest";
-import { destination, finished, move, oldHome } from "../../../tests/helpers/homeMoveHarness";
+import {
+  destination,
+  finished,
+  move,
+  oldHome,
+  ownRecord,
+} from "../../../tests/helpers/homeMoveHarness";
 import { DeviceOutOfReachError } from "../connection/connection";
 import { HOME_ARRIVING_DIR, type IncomingHomeMove } from "./arriving";
 import { HOME_MOVE_WORDS } from "./words";
@@ -189,5 +195,54 @@ describe("the start on the destination, counted", () => {
     const start = progress.at(-2)?.move?.steps.at(-1);
     expect(start).toMatchObject({ state: "now", fill: 0 });
     expect(start).not.toHaveProperty("phase");
+  });
+});
+
+describe("a move whose destination work does not stop", () => {
+  it.each(["timeout", "cancel"] as const)("undoes before reporting %s", async (end) => {
+    const old = oldHome();
+    const stopping = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    const resume = vi.fn();
+    const to = destination(undefined, undefined, undefined, (homeData) => ({
+      workDir: join(homeData, "work"),
+      deviceId: () => "mini",
+      stop: () => {
+        stopping.resolve();
+        return closed.promise;
+      },
+      stopMs: end === "timeout" ? 100 : 60_000,
+      resume,
+      finished: vi.fn(),
+    }));
+    ownRecord(to);
+    const { outgoing, progress, handOvers } = move(old, to, {
+      speaksArriveSteps: () => true,
+      arriveStepsAskMs: 10,
+    });
+    try {
+      await outgoing.start("mini");
+      await stopping.promise;
+      if (end === "cancel") {
+        await vi.waitFor(() =>
+          expect(progress.at(-1)?.move?.steps.at(-1)).toMatchObject({ stoppingWork: true }),
+        );
+        await expect(Promise.resolve(outgoing.cancel())).resolves.toMatchObject({ ok: true });
+      }
+      const result = await finished(progress);
+      if (end === "cancel")
+        expect(result).toMatchObject({ stage: "cancelled", text: HOME_MOVE_WORDS.cancelled });
+      else {
+        expect(result.stage).toBe("failed");
+        expect(result.text).toContain("did not stop its work in time");
+      }
+      expect(handOvers).toEqual([null]);
+      expect(readFileSync(join(to.homeData, "firstmate.db"), "utf8")).toBe("the mini's own record");
+      expect(resume).toHaveBeenCalledOnce();
+    } finally {
+      closed.resolve();
+      await to.incoming.drain();
+    }
+    expect(to.started).toEqual([]);
   });
 });

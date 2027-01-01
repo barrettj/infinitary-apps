@@ -379,6 +379,8 @@
   },
   "devicesMoveStepChecked": "{done} de {total} archivos comprobados",
   "devicesMoveStepCloning": "clonando el proyecto {done} de {total}",
+  "devicesMoveStepStoppingWork": "deteniendo el trabajo en el equipo de destino",
+  "devicesMoveWorkStopTimedOut": "El equipo de destino no detuvo su trabajo a tiempo.",
   "devicesMoveStepCopied": "{done} de {total}",
   "devicesMoveStepCopy": "Copiar el registro",
   "devicesMoveStepFiles": {

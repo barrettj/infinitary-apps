@@ -56,7 +56,7 @@ export const HOME_MOVED_LIVE = "inf:home:moved";
 
 /**
  * The captain's Start my first mate here again, which the move's hold lets
- * through: the hold refuses every other change while the first mate moves
+ * through: the hold refuses changes other than the move’s own controls
  * (docs/devices.md, "A destination that never answers").
  */
 export const HOME_MOVE_START_HERE = "inf:home-move:start-here";
@@ -328,6 +328,7 @@ export type HomeArrivePhase = (typeof HOME_ARRIVE_PHASES)[number];
  */
 export const homeArriveStepSchema = z.object({
   phase: z.enum(HOME_ARRIVE_PHASES),
+  stoppingWork: z.literal(true).optional(),
   done: z.number().int().nonnegative().optional(),
   total: z.number().int().nonnegative().optional(),
 });
@@ -592,7 +593,14 @@ export const homeMoveOrders = {
      * `cancelled`, the captain cancelled the move (`home-move-resume`): every
      * folder an earlier unfinished move left there goes too.
      */
-    request: z.tuple([z.object({ move: homeMoveIdSchema, cancelled: z.boolean().optional() })]),
+    request: z.tuple([
+      z.object({
+        move: homeMoveIdSchema,
+        cancelled: z.boolean().optional(),
+        // Requests a stop only during the destination's work shutdown; never drops files itself.
+        cancelWorkStop: z.literal(true).optional(),
+      }),
+    ]),
     /**
      * `dropped` once nothing of the move is in place there: false while its
      * arrive still runs, or once it arrived, so the old home never starts its
@@ -605,6 +613,7 @@ export const homeMoveOrders = {
      */
     response: z.object({
       dropped: z.boolean(),
+      cancelling: z.literal(true).optional(),
       kept: z.object({ dir: z.string().min(1).max(4096) }).nullish(),
       held: z.object({ path: z.string().min(1).max(4096) }).optional(),
     }),
@@ -731,6 +740,7 @@ export const homeMoveStepSchema = z.object({
    * absent while the destination has not said, or cannot.
    */
   phase: z.enum(HOME_ARRIVE_PHASES).optional(),
+  stoppingWork: z.literal(true).optional(),
 });
 export type HomeMoveStep = z.infer<typeof homeMoveStepSchema>;
 

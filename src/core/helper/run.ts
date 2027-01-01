@@ -74,7 +74,7 @@ import { JoinedHome } from "../devices/joinedHome";
 import { runtimeFactAmong } from "../environments/runtimeFacts";
 import { FileReach, protectedPlaces } from "../files/fileReach";
 import { type GitRouteHandle, openGitRoute } from "../forge/gitEndpoint/openGitRoute";
-import { HOME_ARRIVING_DIR, IncomingHomeMove } from "../homeMove/arriving";
+import { HAND_OVER_SAVE_MS, HOME_ARRIVING_DIR, IncomingHomeMove } from "../homeMove/arriving";
 import { JOIN_SAVE_MS, joinNotedBeside } from "../homeMove/joinHere";
 import { takeKeptFilesLeftHere } from "../homeMove/leavingKeptFiles";
 import { takeSignInsLeftHere } from "../homeMove/leavingSignIns";
@@ -138,7 +138,7 @@ import { leftBehindHere } from "../tasks/leftoverPrograms";
 import { runInTerminal } from "../terminalStep/opener";
 import { keepWorkBelowUi } from "../workPriority";
 import { deleteTree } from "../workspace/deleteTree";
-import { readAutomaticStartup, retireStrays, separateMac } from "./background";
+import { readAutomaticStartup, readInstalled, retireStrays, separateMac } from "./background";
 import { type CleanUpResult, LEFT_CLAUDE_ACCOUNTS, signOutLeftClaude } from "./cleanUp";
 import type { Conversations } from "./conversations";
 import { computerGitSource, computerKnownHosts, holdsForgeSignIn } from "./forges";
@@ -161,7 +161,7 @@ import {
 import { startHelperUpdates } from "./runUpdates";
 import type { HeldSignIns } from "./signIns";
 import { startSteps } from "./startSteps";
-import { settleWindowsCopies } from "./update";
+import { canRestart, settleWindowsCopies } from "./update";
 import { endTrial, forgetWentBack, readWentBack } from "./updateTrial";
 import { helperWords, homeLabel } from "./words";
 import { startedAfterUpdate, stoppedForUpdate } from "./workForUpdate";
@@ -182,7 +182,6 @@ const MANAGED_POLICY = contractChange("managed-policy");
  * conversation's turn to stop where nothing is lost before it is cut
  * (docs/devices.md, "The work already there").
  */
-const HAND_OVER_SAVE_MS = 2 * 60 * 1000;
 // i18n-exempt: refused to the old home, which logs it
 const HANDED_OVER_WORDS = "This computer's work went to the first mate that runs on it now.";
 /**
@@ -591,6 +590,9 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
   // Its work was handed to the first mate arriving here (docs/devices.md,
   // "The work already there"): nothing it handed over loads again here.
   let handedOver = false;
+  let handOverStop: Promise<void> | undefined;
+  let handOverStopStep: string;
+  let handOverAttempt = 0;
   // ...and once the first mate started on it, when this run ends.
   const handOverEnd = new HandOverEnd({
     workDir: dataDir,
@@ -733,25 +735,55 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
     handOver: {
       workDir: dataDir,
       deviceId: () => joined.grant.deviceId,
-      stop: async () => {
+      ...(options.handOverStopMs === undefined ? {} : { stopMs: options.handOverStopMs }),
+      stop: () => {
+        handOverAttempt += 1;
         handedOver = true;
-        const held = await conversations?.catch(() => undefined);
-        if (held) {
-          await held.host.saveForHandOver(HAND_OVER_SAVE_MS).catch((error: unknown) => {
-            // i18n-exempt: a line of the work log, never shown
-            log(`could not stop the conversations here safely: ${String(error)}`);
-          });
-          await held.close();
-        }
-        conversations = undefined;
-        conversationsHeld = undefined;
-        const signedIn = await signIns?.catch(() => undefined);
-        if (signedIn) await signedIn.close();
-        signIns = undefined;
+        handOverStop ??= (async () => {
+          handOverStopStep = "loading conversations";
+          const held = await conversations?.catch(() => undefined);
+          if (held) {
+            handOverStopStep = "saving conversations";
+            await held.host.saveForHandOver(HAND_OVER_SAVE_MS).catch((error: unknown) => {
+              // i18n-exempt: a line of the work log, never shown
+              log(`could not stop the conversations here safely: ${String(error)}`);
+            });
+            handOverStopStep = "closing conversations";
+            await held.close();
+          }
+          conversations = undefined;
+          conversationsHeld = undefined;
+          handOverStopStep = "loading sign-ins";
+          const signedIn = await signIns?.catch(() => undefined);
+          handOverStopStep = "closing sign-ins";
+          if (signedIn) await signedIn.close();
+          signIns = undefined;
+        })().then(() => {
+          handOverStop = undefined;
+        });
+        return handOverStop;
       },
       resume: () => {
-        handedOver = false;
-        loadOwnWork();
+        const attempt = handOverAttempt;
+        const resume = () => {
+          if (stopped || attempt !== handOverAttempt) return;
+          handedOver = false;
+          loadOwnWork();
+        };
+        const closing = handOverStop;
+        if (!closing) return resume();
+        // Rollback can finish without the work stores closing, but reopening their
+        // writers cannot. A background worker can recover by exiting its old process.
+        // i18n-exempt: a line of the work log, never shown
+        log(`the move was undone while ${handOverStopStep}`);
+        void closing.then(resume, () => {});
+        if (!options.background) return;
+        void canRestart({ background: options.background }, readInstalled(dataDir).service)
+          .then((restarts) => {
+            if (restarts && !stopped && attempt === handOverAttempt && handOverStop === closing)
+              endAfterAnswer("restarted");
+          })
+          .catch((error: unknown) => log(`could not restart the work service: ${String(error)}`));
       },
       finished: () => endHandedOver(),
     },
@@ -898,19 +930,20 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
         lineWritten,
         asksEnded,
         ...updates.pending(),
-        conversations
-          ?.then(async (held) => {
-            // A join beside it takes this work over once it stops, as a hand-over does;
-            // this Mac's own update starts it again from the app it replaces.
-            if (joinNotedBeside(dataDir) || (await stoppedForUpdate(dataDir)))
-              await held.host.saveForHandOver(JOIN_SAVE_MS).catch((error: unknown) => {
-                // i18n-exempt: a line of the work log, never shown
-                log(`could not stop the conversations here safely: ${String(error)}`);
-              });
-            await held.close();
-          })
-          .catch(() => undefined),
-        signIns?.then((held) => held.close()).catch(() => undefined),
+        handOverStop?.catch(() => undefined) ??
+          conversations
+            ?.then(async (held) => {
+              // A join beside it takes this work over once it stops, as a hand-over does;
+              // this Mac's own update starts it again from the app it replaces.
+              if (joinNotedBeside(dataDir) || (await stoppedForUpdate(dataDir)))
+                await held.host.saveForHandOver(JOIN_SAVE_MS).catch((error: unknown) => {
+                  // i18n-exempt: a line of the work log, never shown
+                  log(`could not stop the conversations here safely: ${String(error)}`);
+                });
+              await held.close();
+            })
+            .catch(() => undefined),
+        !handOverStop && signIns?.then((held) => held.close()).catch(() => undefined),
         gitRoute?.then((route) => route.close()).catch(() => undefined),
         files.close().catch(() => undefined),
       ]),

@@ -226,6 +226,7 @@ export const HOME_MOVE_WORDS = {
   uncommitted: (path: string) => m.devicesMoveReadyUncommitted({ path }),
   started: (name: string) => `Moving your first mate to ${name}.`,
   cancelling: "Cancelling the move.",
+  workStopTimedOut: m.devicesMoveWorkStopTimedOut,
   cancelled: `The move was cancelled. Your first mate stays on ${HERE.this}.`,
   tooLate: (name: string) =>
     `Your first mate has already stopped to move to ${name}, so the move can no longer be cancelled.`,

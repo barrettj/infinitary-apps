@@ -26692,6 +26692,10 @@
                             "clone",
                             "starting"
                           ]
+                        },
+                        "stoppingWork": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -245626,6 +245630,10 @@
                         "clone",
                         "starting"
                       ]
+                    },
+                    "stoppingWork": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -266289,6 +266297,10 @@
                     "starting"
                   ]
                 },
+                "stoppingWork": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "done": {
                   "type": "integer",
                   "minimum": 0,
@@ -266377,6 +266389,10 @@
                 },
                 "cancelled": {
                   "type": "boolean"
+                },
+                "cancelWorkStop": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -266393,6 +266409,10 @@
           "properties": {
             "dropped": {
               "type": "boolean"
+            },
+            "cancelling": {
+              "type": "boolean",
+              "const": true
             },
             "kept": {
               "anyOf": [

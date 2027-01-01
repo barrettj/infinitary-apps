@@ -32,7 +32,7 @@ import { isHalfKey, isLockKey } from "../standby/sealedSecrets";
 import type { KeptJobs } from "../tasks/keptJobs";
 import { git } from "../workspace/git";
 import { ARRIVE_STEPS_ASK_MS, askArriveSteps } from "./arriveSteps";
-import { STILL_UNDOING } from "./arriving";
+import { STILL_UNDOING, WORK_STOP_CANCELLED, WORK_STOP_TIMED_OUT } from "./arriving";
 import { type DialFound, devicesDialAt, devicesLines } from "./devicesReach";
 import { keepEnded, takeEnded } from "./endedMove";
 import { MoveSizes } from "./moveSizes";
@@ -839,13 +839,28 @@ export class OutgoingHomeMove {
     return { ok: true, text: HOME_MOVE_WORDS.startedHere(running.name) };
   }
 
-  /** The captain's Cancel: stops a move that has not stopped the first mate yet. */
-  cancel(): { ok: boolean; text: string } {
+  /** After the old home stops, only the destination can accept Cancel. */
+  cancel(): { ok: boolean; text: string } | Promise<{ ok: boolean; text: string }> {
     const running = this.running;
     if (!running) return { ok: false, text: HOME_MOVE_WORDS.notMoving };
-    if (running.frozen) return { ok: false, text: HOME_MOVE_WORDS.tooLate(running.name) };
+    if (running.frozen) {
+      if (!this.latest?.move?.steps.at(-1)?.stoppingWork)
+        return { ok: false, text: HOME_MOVE_WORDS.tooLate(running.name) };
+      return this.cancelWorkStop(running);
+    }
     running.cancelled = true;
     return { ok: true, text: HOME_MOVE_WORDS.cancelling };
+  }
+
+  private async cancelWorkStop(running: Running): Promise<{ ok: boolean; text: string }> {
+    const answer = homeMoveOrders[HOME_ABANDON_ORDER].response.parse(
+      await this.host.ask(running.to, HOME_ABANDON_ORDER, [
+        { move: running.move, cancelWorkStop: true },
+      ]),
+    );
+    return answer.cancelling
+      ? { ok: true, text: HOME_MOVE_WORDS.cancelling }
+      : { ok: false, text: HOME_MOVE_WORDS.tooLate(running.name) };
   }
 
   private say(
@@ -891,9 +906,13 @@ export class OutgoingHomeMove {
   }
 
   /** The first mate starts again whole here, in an app that starts anew: `text`, the move's last line, is kept for it. */
-  private startAgain(running: Running, text: string): void {
-    running.steps.failed();
-    this.say(running, "failed", text);
+  private startAgain(
+    running: Running,
+    text: string,
+    stage: "cancelled" | "failed" = "failed",
+  ): void {
+    if (stage === "failed") running.steps.failed();
+    this.say(running, stage, text);
     const last = this.latest;
     this.last = Promise.resolve(last);
     try {
@@ -905,11 +924,16 @@ export class OutgoingHomeMove {
   }
 
   /** Nothing of the move is left at its destination, or the captain went on without its answer: it ends here. */
-  private endCommit(running: Running, pending: PendingMove, text: string): void {
+  private endCommit(
+    running: Running,
+    pending: PendingMove,
+    text: string,
+    stage?: "cancelled" | "failed",
+  ): void {
     this.host.moveSecrets?.drop(pending.move, pending.to);
     this.takeBackMovedHome(pending.movedHome.deviceId);
     removeTreeSync(this.host.stagingDir);
-    this.startAgain(running, text);
+    this.startAgain(running, text, stage);
   }
 
   private async run(running: Running): Promise<void> {
@@ -1092,9 +1116,11 @@ export class OutgoingHomeMove {
           },
         ]),
       ) as Promise<Arrived>;
-    const abandon = () =>
+    const abandon = (cancelled: boolean) =>
       this.untilAnswered(running, () =>
-        this.host.ask(running.to, HOME_ABANDON_ORDER, [{ move: running.move }]),
+        this.host.ask(running.to, HOME_ABANDON_ORDER, [
+          { move: running.move, ...(cancelled ? { cancelled } : {}) },
+        ]),
       ) as Promise<Abandoned>;
     let arrived: Arrived | null = null;
     let refusal: string | null = null;
@@ -1116,7 +1142,7 @@ export class OutgoingHomeMove {
           if (reason(caught) !== STILL_UNDOING) refusal ??= reason(caught);
         }
         try {
-          const abandoned = await abandon();
+          const abandoned = await abandon(refusal === WORK_STOP_CANCELLED);
           if (abandoned.dropped) {
             kept = abandoned.kept;
             break;
@@ -1141,7 +1167,18 @@ export class OutgoingHomeMove {
       stopAsking();
     }
     if (!arrived) {
-      this.endCommit(running, pending, words.failedAfterStop(running.name, refusal, kept));
+      if (refusal === WORK_STOP_CANCELLED)
+        this.endCommit(running, pending, words.cancelled, "cancelled");
+      else
+        this.endCommit(
+          running,
+          pending,
+          words.failedAfterStop(
+            running.name,
+            refusal === WORK_STOP_TIMED_OUT ? words.workStopTimedOut() : refusal,
+            kept,
+          ),
+        );
       return;
     }
     // The first mate runs on the destination now: nothing here starts it

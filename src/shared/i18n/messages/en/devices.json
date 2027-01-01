@@ -373,6 +373,8 @@
   },
   "devicesMoveStepChecked": "{done} of {total} files checked",
   "devicesMoveStepCloning": "cloning project {done} of {total}",
+  "devicesMoveStepStoppingWork": "stopping work on the destination",
+  "devicesMoveWorkStopTimedOut": "The destination did not stop its work in time.",
   "devicesMoveStepCopied": "{done} of {total}",
   "devicesMoveStepCopy": "Copy the record",
   "devicesMoveStepFiles": {

@@ -1183,7 +1183,8 @@ A move leaves them behind with the old home, since they name the old computer (b
 The captain can move the first mate, while it runs, to a paired computer that runs work, as from a MacBook to a Mac mini.
 Only the captain's click starts a move: turning Runs your first mate on in that computer's row in Settings -> Devices, or choosing that computer when turning Runs, Can run or Can control off on this computer's row asks where the first mate moves (above, "Can run and Runs your first mate"); nothing moves the first mate by itself, and the first mate has no tool for it.
 Move now stays off while that computer is out of reach, on another version or being updated, a computer being removed is never offered (design skill `components/devices/DevicesTab`, "Moving your first mate").
-Every controlling window with the switches follows `inf:home-move:progress` and `inf:standby:views`, and can cancel a move until the first mate starts stopping for the last copy.
+Every controlling window with the switches follows `inf:home-move:progress` and `inf:standby:views`,
+and can cancel before the first mate stops for the last copy or while the destination stops its own work.
 The old home runs the move (`OutgoingHomeMove`, `src/core/homeMove/outgoing.ts`) and the computer it moves to answers its orders (`IncomingHomeMove`, `src/core/homeMove/arriving.ts`), over the connection that computer already keeps with it, under the contract change `home-move` (`src/shared/contract-changes/home-move.md`).
 Pairing and its key checks are left as they are: the new home shows the same key, so every device that trusted the old one trusts it.
 
@@ -1291,7 +1292,18 @@ Each step's count says what it did: tasks moved of those asked, projects sent of
 The tasks, the list, the last copy and the start take 5% of the bar each, and the projects and the record's copy share the other 80% by the bytes the Ready list measured, each at least 5% (`stepShares`).
 A step fills by its own count: the list stops short of full until it ends, since the walk's count of files only estimates it; the last copy fills its first half as it lists and its second as its bytes and the list cross; the start fills a quarter for each step of the arrive on that computer by that step's count (below), the clone by the projects before the one being cloned, short of full until the first mate runs there.
 A fill only grows, so the whole move's share never goes down, even when a started task turns up late, a wait says a step again with an older count or an arrive asked again starts its steps over, and it reaches 100% only once the first mate runs on that computer.
-While the old home waits for the arrive's answer (below, "The stop"), it asks that computer every `ARRIVE_STEPS_ASK_MS`, 3 seconds, how far the arrive went (`inf:home:arrive-steps`, contract change `home-move-arrive-steps`), and says the answer on the start step (`phase`): files checked of the list's files, files put in place, the project being cloned of all, or the first mate starting there.
+While the old home waits for the arrive's answer (below,
+"The stop"),
+it asks that computer every `ARRIVE_STEPS_ASK_MS`,
+3 seconds,
+how far the arrive went (`inf:home:arrive-steps`,
+contract change `home-move-arrive-steps`),
+and says the answer on the start step (`phase`):
+files checked of the list's files,
+files put in place,
+the project being cloned of all,
+the destination stopping its own work,
+or the first mate starting there.
 The ask only reads, and nothing the move decides waits on it: a computer without the change is never asked, and an ask unanswered, refused or out of reach leaves the start as the last answer said; a start with no answer shows a moving stripe in its segment and its time so far.
 Under the bar the panel says when the move began and the time left until the first mate pauses, from the bytes the copy crossed over its last two minutes (`RATE_WINDOW_MS`), counting a wait for the destination inside them as nothing crossed, said once it has copied for a minute (`RATE_AFTER_MS`); from the last copy on it says how long the first mate has paused.
 The core keeps the latest push while a move runs, and a Devices tab opened mid-move reads it at once (`inf:home-move:now`), so it shows where the move stands without waiting for the next push.
@@ -1387,7 +1399,13 @@ A manifest that says nothing, as from a home without the choice, leaves Start at
 It then leaves the new home a note, `moved-here.json` (`src/core/homeMove/movedToTell.ts`), and the new home's first start says once in Activity where the first mate came from and whether it starts when that computer signs in, read as it was set; when it does not, the line names the switch that turns it on.
 An undo puts Start at login back as it was and takes the note away.
 It answers the addresses the new home answers at; asked again while it runs or after it answered, it answers the same and places nothing twice.
-While it runs, `inf:home:arrive-steps` answers which of its four steps it is in, checking the files, putting them in place, cloning the projects or starting the first mate, with the files or the project it reached of all, and null once it answered or was undone.
+While it runs,
+`inf:home:arrive-steps` answers whether it is checking the files,
+putting them in place,
+cloning the projects,
+stopping its own work or starting the first mate,
+with the files or the project it reached of all,
+and null once it answered or was undone.
 Before it changes anything of the destination's own it writes `arriving.json` in the move's folder,
 saying how far it went;
 anything that fails from there,
@@ -1561,6 +1579,11 @@ The arrive takes that work over (`handOverWork`, `src/core/homeMove/handOver.ts`
 It runs inside the arrive, after the record is placed and before the first mate starts, in these steps:
 
 1. The service stops each conversation it holds where nothing is lost, as before an update (`saveForHandOver`, `src/core/helper/updateSaves.ts`), and from then on loads none and answers only the move's orders.
+   Saving and closing the conversations and sign-ins have 140 seconds together, including the conversation save's two-minute limit.
+   Cancel is accepted during this wait, not once the hand-over starts moving work.
+   A timeout explains that the destination could not stop its work in time.
+   Either refusal undoes the arrival before the old home starts again.
+   The service only reopens its work after the interrupted close finishes, or restarts under its background service if one can start it again.
 2. Its sign-ins move into the first mate's stores (`src/core/homeMove/handOverSignIns.ts`): each subscription keeps its account id and folder, so its Claude folder and saved password item still match; where both stores hold the same provider and login, the first mate's account stays, and the service's id is answered as it.
    A row's login is what its own side's reads last saved there:
    a Claude login's digest,

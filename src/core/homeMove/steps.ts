@@ -208,6 +208,8 @@ export class MoveSteps {
     if (this.at !== HOME_MOVE_STEPS.indexOf("start")) return;
     if (start.state === "done" || start.state === "failed") return;
     start.phase = answer.phase;
+    if (answer.stoppingWork) start.stoppingWork = true;
+    else delete start.stoppingWork;
     if (answer.done !== undefined) start.done = answer.done;
     else delete start.done;
     if (answer.total !== undefined) start.total = answer.total;

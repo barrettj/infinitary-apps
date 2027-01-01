@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "id": "home-move-stops-waiting-for-work",
+      "kind": "fix",
+      "area": "devices",
+      "title": "A first mate move no longer hangs after cloning its projects",
+      "body": "The move now shows when it is stopping work on the destination. You can cancel while it waits. If the destination cannot stop its work in time, the move explains why and your first mate starts again on its original computer.",
+      "picture": {
+        "dark": "home-move-stops-waiting-for-work-dark.webp",
+        "light": "home-move-stops-waiting-for-work-light.webp",
+        "alt": "The move panel shows the destination stopping its work, with Cancel the move available."
+      },
+      "provenance": { "origin": "change" }
+    }
+  ],
+  "exclusions": []
+}

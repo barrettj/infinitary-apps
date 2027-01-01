@@ -373,6 +373,8 @@
   },
   "devicesMoveStepChecked": "{done} von {total} Dateien geprüft",
   "devicesMoveStepCloning": "Projekt {done} von {total} wird geklont",
+  "devicesMoveStepStoppingWork": "Arbeit auf dem Zielcomputer wird angehalten",
+  "devicesMoveWorkStopTimedOut": "Die Arbeit auf dem Zielcomputer wurde nicht rechtzeitig angehalten.",
   "devicesMoveStepCopied": "{done} von {total}",
   "devicesMoveStepCopy": "Protokoll kopieren",
   "devicesMoveStepFiles": {

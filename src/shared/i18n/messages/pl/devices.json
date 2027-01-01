@@ -385,6 +385,8 @@
   },
   "devicesMoveStepChecked": "sprawdzono {done} z {total} plików",
   "devicesMoveStepCloning": "klonowanie projektu {done} z {total}",
+  "devicesMoveStepStoppingWork": "zatrzymywanie pracy na komputerze docelowym",
+  "devicesMoveWorkStopTimedOut": "Komputer docelowy nie zatrzymał pracy na czas.",
   "devicesMoveStepCopied": "{done} z {total}",
   "devicesMoveStepCopy": "Skopiuj dziennik",
   "devicesMoveStepFiles": {

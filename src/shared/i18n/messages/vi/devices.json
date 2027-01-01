@@ -367,6 +367,8 @@
   },
   "devicesMoveStepChecked": "đã kiểm tra {done}/{total} tệp",
   "devicesMoveStepCloning": "đang clone dự án {done}/{total}",
+  "devicesMoveStepStoppingWork": "đang dừng công việc trên máy tính đích",
+  "devicesMoveWorkStopTimedOut": "Máy tính đích không dừng công việc kịp thời.",
   "devicesMoveStepCopied": "{done}/{total}",
   "devicesMoveStepCopy": "Sao chép hồ sơ",
   "devicesMoveStepFiles": {

@@ -212,6 +212,8 @@ export type StartHelperOptions = {
   retryMs?: readonly number[];
   /** How long a stop waits for what it holds to let go; `HELPER_LET_GO_MS` when left out. */
   letGoMs?: number;
+  /** A test’s shorter deadline for the destination to stop its own work before a hand-over. */
+  handOverStopMs?: number;
   now?: () => number;
   /**
    * Starts the conversations it holds; this computer's own Pi and Claude

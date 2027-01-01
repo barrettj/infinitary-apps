@@ -385,6 +385,8 @@
   },
   "devicesMoveStepChecked": "zkontrolováno souborů: {done} z {total}",
   "devicesMoveStepCloning": "klonuje se projekt {done} z {total}",
+  "devicesMoveStepStoppingWork": "zastavuje se práce na cílovém počítači",
+  "devicesMoveWorkStopTimedOut": "Práce na cílovém počítači se nezastavila včas.",
   "devicesMoveStepCopied": "{done} z {total}",
   "devicesMoveStepCopy": "Zkopírovat záznam",
   "devicesMoveStepFiles": {

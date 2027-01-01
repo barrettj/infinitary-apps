@@ -108,6 +108,7 @@ function stepDetail(step: HomeMoveStep, rate: number | undefined): string {
 
 /** The start's count, as the destination's arrive last said where it stands. */
 function startDetail(step: HomeMoveStep): string {
+  if (step.stoppingWork) return m.devicesMoveStepStoppingWork();
   const counted = { done: n(step.done), total: n(step.total) };
   switch (step.phase) {
     case "check":

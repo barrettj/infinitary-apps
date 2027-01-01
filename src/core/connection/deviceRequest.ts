@@ -214,13 +214,16 @@ export async function answerRequest(
   // The first mate is moving to another computer (docs/devices.md,
   // "Moving the first mate"): work asked now is never answered here, so
   // the computer asks it again of the new home, which answers it once;
-  // a change from a view is refused, and reads still answer. Start my
-  // first mate here again passes: it is how the captain ends a move whose
-  // destination never answers.
+  // a change from a view is refused, and reads still answer. The move's
+  // own Cancel and Start here controls pass to the move's state machine.
   const moving = movingNow();
   if (moving) {
     if (actor.kind === "device") return;
-    if (invokeContract[channel].effect === "change" && channel !== HOME_MOVE_START_HERE) {
+    if (
+      invokeContract[channel].effect === "change" &&
+      channel !== HOME_MOVE_START_HERE &&
+      channel !== "inf:home-move:cancel"
+    ) {
       return reply({ ok: false, error: moving });
     }
   }
