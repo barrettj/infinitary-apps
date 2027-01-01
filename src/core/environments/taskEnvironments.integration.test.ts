@@ -498,9 +498,9 @@ wait
   afterEach(releaseStandIns);
 
   it("releases only its own held program when a recorded process number was reused", async () => {
-    const first = heldFixture(8_000);
+    const first = heldFixture(60_000);
     held = first;
-    const other = heldFixture(8_000);
+    const other = heldFixture(60_000);
     const start = (fixture: typeof first) => {
       const child = spawn("/bin/sh", ["-c", `exec ${fixture.command}`]);
       return { child, exited: once(child, "exit") };
@@ -517,17 +517,14 @@ wait
       } finally {
         signal.mockRestore();
       }
-      await vi.waitFor(() => expect(owned.child.exitCode).toBe(0), { timeout: 2_000 });
+      expect(await owned.exited).toEqual([0, null]);
       expect([unrelated.child.exitCode, unrelated.child.signalCode]).toEqual([null, null]);
 
       first.release();
-      const late = start(first);
-      try {
-        await vi.waitFor(() => expect(late.child.exitCode).toBe(0), { timeout: 2_000 });
-        expect([unrelated.child.exitCode, unrelated.child.signalCode]).toEqual([null, null]);
-      } finally {
-        await late.exited;
-      }
+      expect(await start(first).exited).toEqual([0, null]);
+      expect([unrelated.child.exitCode, unrelated.child.signalCode]).toEqual([null, null]);
+      other.release();
+      expect(await unrelated.exited).toEqual([0, null]);
     } finally {
       first.release();
       other.release();
