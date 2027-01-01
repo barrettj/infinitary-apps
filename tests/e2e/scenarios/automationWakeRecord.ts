@@ -2,9 +2,10 @@ import type { Scenario } from "../mockProvider";
 import { sinceLastUser } from "../providerRequest";
 
 /**
- * Two clock rules and two event rules whose runs reach the first mate: of
+ * Two clock rules and three event rules whose runs reach the first mate: of
  * each kind, one as it fired and one that more folded into while it waited
- * unsent.
+ * unsent, and an event rule's run as a build from before events were marked
+ * saved it.
  */
 export const WAKE_RECORD = {
   onTime: { name: "Hourly collector check", prompt: "Check this hour's collector totals." },
@@ -14,6 +15,7 @@ export const WAKE_RECORD = {
   },
   freshEvents: { name: "New item triage", prompt: "Triage these new items: {{events}}" },
   foldedEvents: { name: "Item triage", prompt: "Triage these items: {{events}}" },
+  unmarkedEvents: { name: "Older item triage", prompt: "Triage these older items: {{events}}" },
 } as const;
 
 /** A scheduled wake's rule and the run it delivers, as its words name them. */

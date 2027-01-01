@@ -32,13 +32,16 @@ import {
  *   while it waited keeps its first times and says one more folded in, as
  *   its record's `missed` does. An event rule's run names its fired time;
  *   one that more events joined while it waited says they folded in, and its
- *   record counts them (`folded`) where a fresh one counts none. Each event
- *   run is found though fifty screened runs came after it. Each delivery is
- *   handled once the turn ends.
+ *   record counts them (`folded`) where a fresh one counts none, and one
+ *   saved before events were marked leaves that count out. Each event run is
+ *   found though fifty screened runs came after it. Each delivery is handled
+ *   once the turn ends.
  * - Data: the rules saved through the core's own `Scheduler`, fired through
  *   its tick at times the test chooses, with the stand-in integration over a
  *   scratch items file and a screen that skips items named "Skip", before
- *   launch, so the launch's first drain serves every wake.
+ *   launch, so the launch's first drain serves every wake. One event run's
+ *   saved events are rewritten without their marks, as an older build saved
+ *   them.
  * - Completion signal: the first mate's request carrying the reads' results,
  *   then each named run's saved delivery.
  * - Platform prerequisites: none beyond the hermetic launcher.
@@ -112,18 +115,25 @@ test("a scheduled wake names its run and exact times, and the run's record answe
     );
 
   // Two items fire the first event rule's run; a third folds into it while
-  // it waits unsent, and fires the second rule's run as it arrives. Fifty
-  // screened looks then record runs after both.
+  // it waits unsent, and fires the other two rules' runs as it arrives. Fifty
+  // screened looks then record runs after all three.
   const foldedEvents = eventRule(WAKE_RECORD.foldedEvents);
   await tick(clock + 60_000);
   arrive(["a1", "Invoice from Acme"], ["a2", "Quote from Bo"]);
   const foldedEventsAt = clock + 60_000;
   await tick(foldedEventsAt);
   const freshEvents = eventRule(WAKE_RECORD.freshEvents);
+  const unmarkedEvents = eventRule(WAKE_RECORD.unmarkedEvents);
   await tick(clock + 60_000);
   arrive(["b1", "Order from Cy"]);
   const freshEventsAt = clock + 60_000;
   await tick(freshEventsAt);
+  const [unmarkedRun] = scheduler.history(unmarkedEvents.id);
+  if (!unmarkedRun) throw new Error("the unmarked rule's run was not recorded");
+  db.prepare("UPDATE schedule_runs SET events = ? WHERE id = ?").run(
+    JSON.stringify([{ id: "b1", summary: "Order from Cy" }]),
+    unmarkedRun.id,
+  );
   for (let index = 0; index < 50; index += 1) {
     arrive([`skip-${index}`, `Skip newsletter ${index}`]);
     await tick(clock + 60_000);
@@ -161,7 +171,7 @@ test("a scheduled wake names its run and exact times, and the run's record answe
     env: { INFINITARY_STAND_IN_INTEGRATION: standIn },
   });
   try {
-    await expect.poll(() => seen.reads.length, { timeout: 90_000 }).toBe(4);
+    await expect.poll(() => seen.reads.length, { timeout: 90_000 }).toBe(5);
     const delivered = (rule: string) =>
       readSavedData(
         userDataDir,
@@ -182,8 +192,8 @@ test("a scheduled wake names its run and exact times, and the run's record answe
               .get(rule, run) as { n: number }
           ).n,
       );
-    const rules = [onTime, folded, freshEvents, foldedEvents];
-    expect(rules.map((rule) => delivered(rule.id).length)).toEqual([1, 1, 1, 1]);
+    const rules = [onTime, folded, freshEvents, foldedEvents, unmarkedEvents];
+    expect(rules.map((rule) => delivered(rule.id).length)).toEqual([1, 1, 1, 1, 1]);
 
     const served = seen.turns.join("\n");
     const reads = seen.reads.map(
@@ -251,10 +261,26 @@ test("a scheduled wake names its run and exact times, and the run's record answe
       delivery: "waiting",
     });
 
+    // An event rule's run saved before events were marked: its record
+    // leaves the count out, so it cannot pass for a fresh run.
+    const unmarkedWake = wakeOf(served, unmarkedEvents.id);
+    expect(unmarkedWake).toMatchObject({ planned: undefined, fired: iso(freshEventsAt) });
+    const unmarkedRead = readOf(unmarkedWake.run);
+    expect(unmarkedRead).toMatchObject({
+      plannedAt: freshEventsAt,
+      firedAt: freshEventsAt,
+      catchUp: false,
+      missed: 0,
+      events: 1,
+      delivery: "waiting",
+    });
+    expect(unmarkedRead).not.toHaveProperty("folded");
+
     expect(newer(freshEvents.id, freshWake.run)).toBe(50);
     expect(newer(foldedEvents.id, foldedEventsWake.run)).toBe(50);
+    expect(newer(unmarkedEvents.id, unmarkedWake.run)).toBe(50);
 
-    const wakes = [onTimeWake, foldedWake, freshWake, foldedEventsWake];
+    const wakes = [onTimeWake, foldedWake, freshWake, foldedEventsWake, unmarkedWake];
     expect(wakes.map((wake) => wake.run)).toEqual(rules.map((rule) => delivered(rule.id)[0]?.id));
 
     // The turn that read them ends clean, and each delivery is handled.
@@ -262,7 +288,7 @@ test("a scheduled wake names its run and exact times, and the run's record answe
       .poll(() => rules.flatMap((rule) => delivered(rule.id).map((run) => run.delivery)), {
         timeout: 60_000,
       })
-      .toEqual(["handled", "handled", "handled", "handled"]);
+      .toEqual(["handled", "handled", "handled", "handled", "handled"]);
 
     const kept = [
       "The first mate's turn, as served:",
@@ -273,7 +299,7 @@ test("a scheduled wake names its run and exact times, and the run's record answe
       "",
       "Saved delivered runs after the turn:",
       ...rules.map((rule) => `${rule.name}: ${JSON.stringify(delivered(rule.id))}`),
-      `Runs after each event run: ${newer(freshEvents.id, freshWake.run)} and ${newer(foldedEvents.id, foldedEventsWake.run)}`,
+      `Runs after each event run: ${newer(freshEvents.id, freshWake.run)}, ${newer(foldedEvents.id, foldedEventsWake.run)} and ${newer(unmarkedEvents.id, unmarkedWake.run)}`,
     ].join("\n");
     writeFileSync(test.info().outputPath("wake-record.txt"), kept);
     const evidence = process.env.INFINITARY_TASK_EVIDENCE_DIR;
