@@ -3,9 +3,9 @@ import { workComputerBrowsers } from "../../../tests/helpers/workComputerBrowser
 
 /**
  * A refused card's request on a computer that runs work (docs/task-browser.md,
- * "From a card"). Intent: INA-30's review, "a refused gap card can still
- * strand a placed browser": the home asks that computer, which decides
- * against the browser the card paused as its control changes.
+ * "From a card"). Intent: a refused gap card strands no placed browser: the
+ * home asks that computer, which decides against the browser the card
+ * paused as its control changes.
  */
 const request = {
   site: "club.example",
@@ -50,5 +50,13 @@ describe("a refused card's request on a computer that runs work", () => {
     if (!paused.ok) throw new Error(paused.text);
     expect(await home.withdrawRequest("t1", paused.handle)).toMatchObject({ ok: false });
     expect(computer.browsers.fact("t1")).toMatchObject({ control: "waiting" });
+    // What the home still reads, so the refused card tells its crewmate to withdraw.
+    await vi.waitFor(() =>
+      expect(home.fact("t1")).toMatchObject({
+        control: "waiting",
+        session: paused.handle.session,
+        generation: paused.handle.generation,
+      }),
+    );
   });
 });
