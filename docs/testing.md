@@ -936,11 +936,10 @@ Signing consent remains separate.
 
 ## Full e2e runs are CI-only
 
-Run only the affected spec files locally.
+Run only the affected spec files locally, with `desktop` specs in a separate run after the parallel specs.
 `playwright.config.ts` refuses a local run without an explicit `.spec.ts` file filter, including runs filtered only by project, grep or last failure.
 `--list` is allowed because it discovers tests without executing them.
 The guard requires `--no-deps` for `styles`, `renderer` and `application` specs so Playwright cannot pull in the whole `desktop` lane as teardown.
-Run the named `desktop` specs separately, after the parallel specs, so they have the host to themselves.
 
 Only for a named exception under "When to request full verification", start `verify.yml` in GitHub Actions for the required branch or tag.
 Crewmates use `github_write` to POST `/repos/{owner}/{repo}/actions/workflows/verify.yml/dispatches` with `{"ref":"<workflow-branch>","inputs":{"full_system":true,"ref":"<exact-source-commit>","task":"<task-key>","reason":"<named exception; why narrower proof cannot suffice>"}}` and any other required inputs through the app's own GitHub sign-in (`docs/forge.md`, "Verification workflow requests").
