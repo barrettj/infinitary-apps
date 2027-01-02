@@ -1,5 +1,7 @@
 import type { Card, CardObservation } from "@shared/cards";
+import type { TaskSandbox } from "@shared/cloudSandboxes";
 import type { TaskCostView } from "@shared/costLimit";
+import type { CrewMoveFact } from "@shared/crewMove";
 import type {
   CrewPicture,
   CrewResultText,
@@ -61,6 +63,8 @@ export type TaskProtocolOptions = {
       extraIds: readonly string[],
       evidence?: readonly CardObservation[],
     ): Parts<TaskCardRow[]>;
+    /** A task's newest answered card, closed (`CardService.answeredCardOf`). */
+    answeredCardOf?(taskId: string): string | undefined;
     /**
      * The task's card observations, oldest first: a record's read takes them once and hands
      * them to its time, timeline and Cards row, which would each read them again (#2092).
@@ -157,6 +161,10 @@ export type TaskProtocolOptions = {
    * (`TaskView.place`); absent for a task this Mac runs.
    */
   place?: (record: TaskRecord) => TaskPlace | undefined;
+  /** The cloud sandbox an active task works in (`TaskView.sandbox`); absent for every other task. */
+  sandbox?: (record: TaskRecord) => TaskSandbox | undefined;
+  /** A started task's move while it waits or crosses, its ends by id (`TaskView.crewMove`). */
+  crewMove?: (record: TaskRecord) => CrewMoveFact | undefined;
   /**
    * Whether started work may move to another computer, and the move that
    * stands (`TaskView.movable`, `TaskView.computerMove`; docs/helper.md,
