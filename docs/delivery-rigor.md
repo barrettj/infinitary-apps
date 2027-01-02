@@ -1181,7 +1181,9 @@ the captain's turn still returns none, and a later report before a new verdict i
 Which of those a report answers is what its builder knew when it made it (`Reviews.verdictHeard`, kept with a report a restart gives its turn again),
 so a report made before that task closed answers the wait still running, however late its return is read,
 and so does one made while the builder's word of that close is still unread, queued or steered into a turn that has not taken it.
-Where that task is the part the builder was built on and it closed without merging, the word that the part under it closed tells the builder in the close's place, and counts the same (`closeToldOnces`).
+Where that task is the part the builder was built on and it closed without merging,
+the word that the part under it closed tells the builder in the close's place,
+and counts the same (`closeToldOnces`).
 The reviewer then reads the new result at that version, with the check's result the push condition names.
 A home on an older build drops the field,
 so a computer that runs work refuses such a report before sending it,
