@@ -1349,7 +1349,9 @@ and its shell runs the command only once that job holds the shell and every prog
 what the person's environment has bash run before a script's first line (`BASH_ENV`, exported functions, `SHELLOPTS`, `BASHOPTS`) waits too,
 since that shell starts privileged and reads none of it,
 and then runs in a bash of the command's own that reads it all, with none of its values on any command line.
-A task that runs in a container or virtual machine has Git Bash run its entry past that same wait, and the entry runs the command there (`TaskShell.enter`).
+A task that runs in a container or virtual machine gets no start on Windows, its log saying why:
+the guest keeps what a command started in a group of its own only until the command exits,
+so a stop after that could not end what it left running there.
 That stop ends exactly the programs it started,
 a virtual environment's `python.exe` and the interpreter it starts among them,
 even after the shell that started them exited,
@@ -2749,9 +2751,10 @@ the owner-only kept file read again by a new run,
 a loopback server in the saved folder answering and stopped on request,
 a start that exits first with its code,
 a Windows start's command waiting until its shell leads its job and reading no input,
-a contained task's entry waiting for the job too,
+a contained task's start running nothing there, saying why,
 and running nothing, saying why, where Windows made no job or the job would not hold the shell and all it started,
 what the environment has bash run first waiting for the job, off every command line, and then running in the command's shell,
+its startup file read once where the job holds the shell and never where it does not or the task is contained,
 a Windows stop going only through the job or the shell's own handle, never `taskkill` by the shell's PID,
 and a job Windows would not end kept, with no start beside it, until a later stop of its browser ends it with no browser open,
 and a wait that runs out stopping its group,

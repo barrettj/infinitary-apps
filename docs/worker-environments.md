@@ -168,7 +168,7 @@ The files are the computer's own, in folders the container shares, unless the ta
 
 - **Every command enters one way.**
   `TaskEnvironments` writes `enter/<task>` in the app's own folder, which stands in for `bash`: `enter -c <command>` runs the command inside.
-  Pi's bash tool, the Claude client's shell wrapper, a page start and the task's stops all run it.
+  Pi's bash tool, the Claude client's shell wrapper, a page start (never on Windows, `docs/task-browser.md`) and the task's stops all run it.
   A session whose container cannot open does not open (`containedOpen`), so no command falls back to the computer.
 - **Variables.**
   Only the names in `CROSSES` cross: the commit name, and git's own settings.

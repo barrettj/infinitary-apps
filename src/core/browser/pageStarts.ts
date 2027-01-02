@@ -128,6 +128,16 @@ exec "$BASH" -c `;
 const UNHELD =
   "Infinitary did not run this command: Windows would not hold its shell in the start's own job, so stopping the browser could not have ended the programs it starts.\n";
 
+/**
+ * Why a Windows start ran nothing for a task in a container or virtual
+ * machine, in its log. The guest keeps what a command started in a group of
+ * its own only until the command exits, so a stop after that could not end
+ * what it left running there.
+ */
+// i18n-exempt: a log line served to the crewmate, never shown to a person.
+const CONTAINED =
+  "Infinitary did not run this command: on Windows, stopping the browser could not end what it leaves running inside this task's container or virtual machine. Start it from the task's own shell instead.\n";
+
 /** Why a Windows start ran nothing while the last one's programs run on, in its log. */
 // i18n-exempt: a log line served to the crewmate, never shown to a person.
 const UNENDED =
@@ -228,6 +238,10 @@ export class PageStarts {
     try {
       mkdirSync(join(log, ".."), { recursive: true, mode: 0o700 });
       const enter = this.options.enterOf?.(taskId);
+      if (windows && enter) {
+        writeLog(log, CONTAINED);
+        return Promise.resolve({ kind: "failed", exit: null, log });
+      }
       const sh = windows ? (this.options.windowsBash ?? windowsBash)() : (enter ?? "/bin/sh");
       if (!sh) return Promise.resolve({ kind: "failed", exit: 127, log });
       const fd = openSync(log, "a", 0o600);
@@ -242,15 +256,9 @@ export class PageStarts {
         env[aside] = env[name];
         delete env[name];
       }
-      // Windows starts no script by its name, so past the gate its Git Bash runs the one that goes inside.
-      // i18n-exempt: a shell line the app runs, never shown to a person.
-      const inside =
-        windows && enter
-          ? `exec "$BASH" ${shellQuote(enter)} -c ${shellQuote(start.command)}`
-          : start.command;
       const script = !windows
         ? start.command
-        : `${WINDOWS_GATE}\n${early ? `${AFTER_GATE}${shellQuote(inside)}` : inside}`;
+        : `${WINDOWS_GATE}\n${early ? `${AFTER_GATE}${shellQuote(start.command)}` : start.command}`;
       const qos = atUtilityQos(sh, early ? ["-p", "-c", script] : ["-c", script]);
       const command = asTaskProgram(qos.file, qos.args, platform, {
         owner: taskId,

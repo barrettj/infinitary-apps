@@ -281,22 +281,21 @@ describe("a page's saved start", () => {
     expect(readFileSync(ran, "utf8")).toBe("[]");
   });
 
-  it("on Windows, runs a contained task's command through its container's entry only once its shell leads the start's job", async () => {
+  it("on Windows, runs nothing for a task in a container or virtual machine, and says why", async () => {
     const folders = scratchDir("infinitary-page-starts-");
     const entered = join(folders, "entered");
     const enter = join(folders, "enter");
     writeFileSync(enter, `: > ${JSON.stringify(entered)}\nexec /bin/sh "$@"\n`, { mode: 0o755 });
-    let enteredFirst: boolean | undefined;
+    let led = false;
     const starts = new PageStarts({
       folderOf: (taskId) => join(folders, taskId),
-      // Bash stands in for Git Bash, which runs a container's entry as a script.
+      // Bash stands in for Git Bash, which would run a container's entry as a script.
       platform: "win32",
       windowsBash: () => "/bin/bash",
       enterOf: () => enter,
       jobs: {
         lead: () => {
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-          enteredFirst = existsSync(entered);
+          led = true;
           return "win:1";
         },
         holdsAll: () => true,
@@ -308,10 +307,17 @@ describe("a page's saved start", () => {
     const port = await freePort();
     const target = answerTarget(`http://127.0.0.1:${port}/`);
     if (!target) throw new Error("no target");
-    const outcome = await starts.run("t1", startFor(port, "exit 3", 20_000, folders), target);
-    expect(enteredFirst).toBe(false);
-    expect(outcome).toMatchObject({ kind: "failed", exit: 3 });
-    expect(existsSync(entered)).toBe(true);
+    const log = join(folders, "t1", PAGE_START_LOG);
+    expect(await starts.run("t1", startFor(port, "exit 3", 20_000, folders), target)).toEqual({
+      kind: "failed",
+      exit: null,
+      log,
+    });
+    expect(readFileSync(log, "utf8")).toContain("Infinitary did not run this command");
+    // No shell started, so nothing entered the container.
+    expect(led).toBe(false);
+    expect(starts.starting("t1")).toBe(false);
+    expect(existsSync(entered)).toBe(false);
   });
 
   it("on Windows, runs nothing and fails, saying why, where its job would not hold its shell and all it started", async () => {
@@ -399,6 +405,51 @@ describe("a page's saved start", () => {
         expect(line).toContain("-c");
         expect(line).not.toContain(token);
         expect(line).not.toContain("xtrace");
+      }
+    },
+  );
+
+  // Linux's bash stands in for Git Bash's, as above.
+  it.runIf(process.platform === "linux")(
+    "on Windows, has bash read the startup file once where its job holds the shell, and never where it does not or the task is in a container",
+    async () => {
+      for (const { holds, contained, reads } of [
+        { holds: true, contained: false, reads: 1 },
+        { holds: false, contained: false, reads: 0 },
+        { holds: true, contained: true, reads: 0 },
+      ]) {
+        const folders = scratchDir("infinitary-page-starts-");
+        const count = join(folders, "reads");
+        const hook = join(folders, "startup.sh");
+        writeFileSync(hook, `echo read >> '${count}'\n`);
+        vi.stubEnv("BASH_ENV", hook);
+        const enter = join(folders, "enter");
+        writeFileSync(enter, 'exec /bin/sh "$@"\n', { mode: 0o755 });
+        const starts = new PageStarts({
+          folderOf: (taskId) => join(folders, taskId),
+          // Bash stands in for Git Bash, which reads the same startup file.
+          platform: "win32",
+          windowsBash: () => "/bin/bash",
+          ...(contained ? { enterOf: () => enter } : {}),
+          jobs: {
+            lead: () => "win:1",
+            holdsAll: () => holds,
+            end: () => false,
+            started: () => undefined,
+          },
+        });
+        started.push(starts);
+        const port = await freePort();
+        const target = answerTarget(`http://127.0.0.1:${port}/`);
+        if (!target) throw new Error("no target");
+        const outcome = await starts.run("t1", startFor(port, "exit 3", 20_000, folders), target);
+        // Its shell has exited, having read what it reads.
+        await expect.poll(() => starts.starting("t1"), { timeout: 5_000 }).toBe(false);
+        const lines = existsSync(count)
+          ? readFileSync(count, "utf8").split("\n").filter(Boolean)
+          : [];
+        expect({ holds, contained, reads: lines.length }).toEqual({ holds, contained, reads });
+        expect(outcome).toMatchObject({ kind: "failed", exit: reads ? 3 : null });
       }
     },
   );
