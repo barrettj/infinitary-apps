@@ -8,7 +8,8 @@
  *   and it lists that check, under its id or its words for what it does,
  *   with the resources and cost the check declares now.
  * - A card's answer names every planned check that needs a yes, has none and
- *   is not on the card. One whose gap the captain accepted needs none.
+ *   is not on the card. One whose gap the captain accepted needs none. A
+ *   declined check stays out until a new request or a change to its reach.
  *
  * Bound: three planned checks; every set of them on a card with every set of
  * rows ticked, then every set of rows ticked when the same card asks again
@@ -241,6 +242,33 @@ describe("a yes to listed checks", () => {
     expect(checksLeftOut(reopened, ["ask-again"], first.kept).map(({ id }) => id)).toEqual([
       "tariff",
     ]);
+  });
+
+  it("names a declined check again when its resources or cost change", () => {
+    const first = click(
+      { state: planned(PLANNED.map(own)), kept: [] },
+      1,
+      ["claude", "codex"],
+      ["claude"],
+    );
+    for (const field of ["resources", "cost"] as const) {
+      const changed = recordValidation(
+        first.state,
+        {
+          kind: "plan",
+          previousRevision: first.state.scenarioRevision,
+          reason: "The check now uses something different.",
+          scenarios: first.state.scenarios.map((item) =>
+            item.id === "codex" ? { ...item, [field]: "Different resources or cost" } : item,
+          ),
+        },
+        ctx,
+      );
+      expect(checksLeftOut(changed, [], first.kept).map(({ id }) => id)).toEqual([
+        "codex",
+        "tariff",
+      ]);
+    }
   });
 
   it("stops naming a left-out check once the captain accepts going without its run", () => {

@@ -756,7 +756,8 @@ export function checkApproval(
  * INF-18616: the planned checks that declare what they use, hold no yes the
  * captain keeps now and are not among the requests a card asks about, so a
  * card's words and its approval cannot part without anyone saying so. A check
- * whose gap the captain accepted needs no yes: it may go without its run.
+ * whose gap the captain accepted needs no yes: it may go without its run. A
+ * declined check is left out until a new request or a change to its reach.
  */
 export function checksLeftOut(
   state: LiveValidation | undefined,
@@ -780,6 +781,7 @@ export function checksLeftOut(
           declined.request.kind === "check" &&
           declined.request.scenario === scenario.id &&
           declined.state === "declined" &&
+          sameCheckReach(declined.scenario, scenario) &&
           !state.permissions.some(
             (later) =>
               later.request.kind === "check" &&
