@@ -2777,7 +2777,8 @@ a shell exiting before the turn ends and the listening job still ending at the t
 a listener still ended after its shell exits,
 a virtual environment's `python.exe` and the real interpreter it starts both ended with the browser,
 and what a shell that exited before its page answered left running ended with the browser and by the next start,
-which runs afresh, though the app was slow to make the job.
+which runs afresh, though the app was slow to make the job;
+and a contained task's `--start` refused and a start saved for it earlier never run, with no shell started.
 `browsers.starts.integration.test.ts` runs a start on a computer that runs work, heard at the home: the crewmate's open running it there, the captain's Stop browser stopping it, Try it starting it again with the home's view reading it as starting, a stop during the crewmate's turn at the home leaving the build until that turn ends, a turn's end reaching that computer after the home forgot the turn and when it comes back in reach, the home reading that a page served there has no saved start, and a start that fails reaching the crewmate's wake at the home with its exit code.
 `tests/e2e/task-browser-start.spec.ts` has a crewmate open its build's page with `--start` while nothing answers, the captain's Stop browser stop the build, and the captain's Try it start it again by keys, the view saying Infinitary is starting it until the page loads, with no wake reaching the crewmate.
 `cardActions.browser.test.ts` holds the `page-unanswered` wake,
