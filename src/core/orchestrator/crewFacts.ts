@@ -262,11 +262,17 @@ export class CrewFacts {
     const lane = dueLaneRows(this.core.options.inbox, taskId, now).filter(
       (row) => row.id <= through && !stopHeld(row),
     );
+    const briefRow = lane.length ? briefRowOf(this.core.options.tasks, taskId) : undefined;
     const rows = fitWaitWords(
       this.core.options.inbox,
       lane,
       keepsFindingWaits(this.core.options.machines, this.machineOf(taskId)),
-      lane.length ? briefRowOf(this.core.options.tasks, taskId) : undefined,
+      briefRow === undefined
+        ? undefined
+        : {
+            row: briefRow,
+            ruleLines: this.core.options.tasks.get(taskId)?.delivery?.briefRuleLines ?? [],
+          },
     );
     // A captain's guidance mark is read in the order of its marks, which a declaration clears
     // through: marked rows wait behind a lower mark the conversation has not taken, so the

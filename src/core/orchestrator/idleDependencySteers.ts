@@ -8,9 +8,9 @@ import { TaskService } from "../tasks/taskService";
 import { answerHoldsNoPart, reviewPartQuestion } from "./baseFollow";
 import {
   baseApprovalEndedWake,
+  baseClosedUnmergedOnce,
   baseClosedUnmergedWake,
   baseMovedWake,
-  closeToldOnces,
   dependencyClosedOnce,
   dependencyClosedWake,
   mergeLineOnce,
@@ -20,10 +20,26 @@ import {
 } from "./deliveryWakes";
 import { candidateHead, keptMergeRestsNow, waitingInLine } from "./mergeAuthorization";
 import { restingNotedLine } from "./restingBuilder";
-import type { TypedWake } from "./wakes";
+import type { TypedWake, WakeFacts } from "./wakes";
 
 /** A typed wait a task stands on: how it was declared, and the work it names. */
 export type TaskWait = DependencyWait & { kind: "baseline" | "blocks" };
+
+/**
+ * The names a steer telling a task that `task` closed goes out once for: its
+ * close as a dependency, or as the part the task was built on, whose steer
+ * tells it in the other's place (`DependencySteers.followBase`).
+ */
+export function closeToldOnces(task: { id: string }): string[] {
+  return [dependencyClosedOnce(task), baseClosedUnmergedOnce(task)];
+}
+
+/** The work, by key, whose close a steer's facts tell of, in either of those steers. */
+export function closeToldKey(facts: WakeFacts | undefined): string | undefined {
+  if (facts?.kind === "dependency-closed") return facts.dependency.key;
+  if (facts?.kind === "base-closed-unmerged") return facts.base.key;
+  return undefined;
+}
 
 /** What the steers need of the ladder's host. */
 export type DependencySteersHost = {

@@ -576,7 +576,7 @@ export class CrewSessions {
       prompt === undefined
         ? undefined
         : [true, false]
-            .map((keeps) => fitBriefWaits(prompt, keeps))
+            .map((keeps) => fitBriefWaits(prompt, keeps, record?.delivery?.briefRuleLines ?? []))
             .find((worded) => served?.startsWith(worded));
     const review = section !== undefined;
     const brief = review ? served?.slice(section.length).trimStart() : served;

@@ -862,6 +862,14 @@ export type TaskDelivery = {
    */
   passedHead?: string;
   /**
+   * On a REVIEW task: the lines of its saved brief (`prompt`) whose rules
+   * are written for whether its computer keeps a finding's wait, by index
+   * (`briefRuleLines`), so serving it on another computer rewords only those
+   * (`fitBriefWaits`). Absent on a review commissioned before they were
+   * kept, whose brief is served as written. Not a published field.
+   */
+  briefRuleLines?: number[];
+  /**
    * A later head a pass covered because its change reading matched.
    * No longer written: the reading stored with that version covers it.
    * An older record's value still covers its head.

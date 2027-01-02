@@ -61,8 +61,8 @@ import { checkedOutHead } from "./checkedOutHead";
 import { briefCarriesPictures } from "./crewBrief";
 import type { TaskRuntime } from "./crewRuntime";
 import type { CrewSupervisorOptions, FirstmateHooks } from "./crewSupervisorOptions";
-import { closeToldKey, closeToldOnces } from "./deliveryWakes";
 import { keepsFindingWaits, keptWaits } from "./findingWaits";
+import { closeToldKey, closeToldOnces } from "./idleDependencySteers";
 import {
   type CaptainCardFacts,
   type RepairAssessmentFacts,

@@ -200,6 +200,7 @@ export class ReviewReads {
         ? fitBriefWaits(
             renderSavedAppToolMentions(review.prompt),
             keepsFindingWaits(this.host.options.machines, builder.deviceId),
+            review.delivery?.briefRuleLines ?? [],
           )
         : "";
       return kept ? { text: kept } : undefined;
@@ -323,6 +324,7 @@ export class ReviewReads {
     const saved = fitBriefWaits(
       renderSavedAppToolMentions(review.prompt),
       facts.noWaitsOn !== true,
+      review.delivery?.briefRuleLines ?? [],
     );
     if (joined !== saved) return undefined;
     return {

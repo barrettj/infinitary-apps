@@ -1135,8 +1135,8 @@ No captain's answer clears such a failure, so it is never a question, and sendin
 The record refuses `waitsOn` anywhere but on an auto-fix finding at error or warning, since a question or a note waits on no task.
 It refuses a key that is no task, a closed task, the change itself or its review, resolving a replaced task to the one carrying its work as a report's `waits_on` does,
 and a task whose wait of the change's moved on to another, as by a shipped slice's after-merge step, to that one,
-following replacements and such moves along the same wait in whichever order they came,
-the wait's own move before a task's replacement, since a replacement written after the wait moved on carries none of it (`waitTarget`).
+following replacements and such moves along the same wait one step at a time in whichever order they came,
+the wait's own move at each task before that task's replacement, since a replacement written after the wait moved on carries none of it (`waitTarget`).
 The host then records the verdict and,
 in the same write,
 a `blocks` link from that task to the change,
@@ -1196,12 +1196,12 @@ and a brief or handoff still on the lane when it is delivered (`fitWaitWords`),
 a brief that carries the captain's pictures reworded beside them, which stay as they are,
 the lane's brief known by the row its `briefed` event names.
 Only the brief's own verdict and push condition lines are reworded,
-known by the rules written beside them, the honor rules after the verdict line and the live validation rules before the push condition line,
-so the captain's words and a report quoting those rules arrive as written, a whole copy of either line included:
+known by where the host wrote them, which a review keeps with its brief (`briefRuleLines`),
+so the captain's words and a report quoting those rules arrive as written, whole copies of those lines and the rules beside them included:
 they tell its reviewer to leave such a finding unrecorded,
 report with no validation and name that task and the finding to the first mate,
 and the #2120 refusal there names that way on too (`review-finding-waits-on.md`).
-`reviews.answerReturn.test.ts` holds this through the host's own wiring:
+`reviews.findingWaits.test.ts` holds this through the host's own wiring:
 the refusals,
 a refused report that writes nothing,
 the link and the links a later record or a clear ends, moved on or not, beside the ones it keeps, a builder's report of the same wait included,
@@ -1211,7 +1211,7 @@ a report made before the owner closed whose return is read after it,
 a report made before the builder read the owner's close,
 or read that the part under it closed without merging,
 two waits of the reviewer's one replacement joined,
-a wait a shipped slice's after-merge step took on, named by the slice or by a task it replaced, and kept there when a task replaces the slice after its merge,
+a wait a shipped slice's after-merge step took on, named by the slice or by a task it replaced, and kept there when a task replaces the slice after its merge, however it was named,
 both returns,
 and the owner's landing that resumes the builder while the change stays held until the review clears the revised version.
 `reviews.crewStop.test.ts` holds the word taken back, behind a stop and queued behind a busy turn.

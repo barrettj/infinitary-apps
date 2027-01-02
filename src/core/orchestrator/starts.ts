@@ -824,6 +824,7 @@ export class CrewStarts {
         fitBriefWaits(
           typeof brief === "string" ? brief : brief(),
           keepsFindingWaits(this.core.options.machines, machine),
+          this.core.options.tasks.get(taskId)?.delivery?.briefRuleLines ?? [],
         ),
         spec.repoId,
         pictures,

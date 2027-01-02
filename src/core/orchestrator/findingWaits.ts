@@ -71,11 +71,11 @@ function movedPath(
 /**
  * The task a wait named by `ref` is recorded on: for `waiterId`'s own wait
  * the one its wait moved on to, as an after-merge step's handover moves it
- * with no replacement, and the one carrying a task's work since it was
- * replaced (INF-1826) - each in turn, in whatever order they came, the
- * wait's own move first, since a replacement written after the wait left a
- * task moved nothing of it. A report's `waits_on` and a review finding's
- * `waitsOn` both resolve through it.
+ * with no replacement, and the one that replaced a task to carry its work
+ * (INF-1826) - one step at a time, in whatever order they came, the wait's
+ * own move first at each task, since a replacement written after the wait
+ * left a task moved nothing of it. A report's `waits_on` and a review
+ * finding's `waitsOn` both resolve through it.
  */
 export function waitTarget(
   tasks: TaskService,
@@ -89,7 +89,8 @@ export function waitTarget(
   for (const seen = new Set<string>(); !seen.has(carrier.id); ) {
     seen.add(carrier.id);
     const moved = tasks.get(movedPath(moves, carrier.id).at(-1) ?? carrier.id) ?? carrier;
-    carrier = tasks.graph.carrierOf(moved.id) ?? moved;
+    const replaced = tasks.graph.linksFrom(moved.id).find((link) => link.type === "replaced-by");
+    carrier = (replaced && tasks.get(replaced.toId)) || moved;
   }
   return { named, carrier };
 }
@@ -211,23 +212,24 @@ export function reviseBriefWords(
 }
 
 /**
- * A reviewer's card and reread handoffs, and its brief row (`briefRow`,
+ * A reviewer's card and reread handoffs, and its brief row (`brief`,
  * `briefRowOf`) when it is delivered again, with or without the captain's
  * pictures (`briefWords`), worded for the computer that takes them, at
  * delivery (`keeps`, `keepsFindingWaits`): its build may have changed since
- * they were queued. A row reworded keeps its place (`InboxStore.revise`);
- * one a turn already holds stays as it is.
+ * they were queued. The brief opens with the review's saved one, whose rule
+ * lines it keeps (`TaskDelivery.briefRuleLines`). A row reworded keeps its
+ * place (`InboxStore.revise`); one a turn already holds stays as it is.
  */
 export function fitWaitWords(
   inbox: Pick<InboxStore, "revise">,
   rows: readonly InboxRow[],
   keeps: boolean,
-  briefRow?: number,
+  brief?: { row: number; ruleLines: readonly number[] },
 ): InboxRow[] {
   return rows.map((row) => {
-    const words = row.id === briefRow ? briefWords(row) : undefined;
+    const words = row.id === brief?.row ? briefWords(row) : undefined;
     if (words !== undefined) {
-      const fitted = fitBriefWaits(words, keeps);
+      const fitted = fitBriefWaits(words, keeps, brief?.ruleLines ?? []);
       return fitted === words ? row : reviseBriefWords(inbox, row, fitted);
     }
     const facts = row.facts;
