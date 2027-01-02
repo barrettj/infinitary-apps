@@ -1336,9 +1336,9 @@ A crewmate may save the command that starts its page with `open <url> --start '<
 `--start` for any other address is refused in words, and nothing is kept.
 On Windows, `--start` for a task that runs in a container or virtual machine is refused the same way (`PageStarts.startable`),
 its answer saying to start the server from the shell, in the background, and open the page without `--start`:
-the guest ends what a command started only while the command runs;
-once it exits, what it left keeps its group there with nothing that ends it,
-and the browser holds no handle to that group, so a stop could not end it.
+the guest's watcher for each command ends what the command started only when the command is stopped while it runs;
+once the command exits by itself, that watcher stands down, and what it left can keep running there until the task's container or virtual machine closes,
+while the browser holds no handle to its group, so a stop could not end it.
 A start saved for such a task earlier never runs: a press where nothing answers wakes its crewmate as for a page with no start,
 and `emit_card`'s line offers it none.
 The host keeps the command, the folder the command's shell was in, the page's origin and the wait in one owner-only file, `page-start.json`, in the task's own folder on the computer that runs its browser, beside its kept page; one for each task, the newest replacing the last, removed at the task's close, and never part of a card or of a fact a view or phone reads.

@@ -130,10 +130,12 @@ const UNHELD =
 
 /**
  * Why a Windows start ran nothing for a task in a container or virtual
- * machine, in its log (`startable`). The guest ends what a command started
- * only while the command runs: once it exits, what it left keeps its group
- * there with nothing that ends it, and the browser holds no handle to that
- * group, so a stop could not end it.
+ * machine, in its log (`startable`). The guest's watcher for each command
+ * ends what the command started only when the command is stopped while it
+ * runs: once the command exits by itself, that watcher stands down, and what
+ * it left can keep running there until the task's container or virtual
+ * machine closes, while the browser holds no handle to its group, so a stop
+ * could not end it.
  */
 // i18n-exempt: a log line served to the crewmate, never shown to a person.
 const CONTAINED =

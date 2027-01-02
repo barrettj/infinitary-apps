@@ -6,6 +6,7 @@ import { basename, delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { flush, harness } from "../../../tests/helpers/taskBrowserStandIn";
+import { windowsBash } from "../pi/windowsBash";
 import { processRoots } from "../placed/processRoots";
 import {
   endWindowsRun,
@@ -31,7 +32,7 @@ import { PAGE_START_LOG, type PageStart, PageStarts } from "./pageStarts";
  */
 
 // A hosted Windows machine at times stalls every program it starts by seconds;
-// each case starts Git Bash and Node and waits for a real loopback server.
+// a case whose start runs starts Git Bash and Node and waits for a real loopback server.
 vi.setConfig({ testTimeout: 90_000 });
 
 const WAIT_MS = 30_000;
@@ -503,35 +504,22 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
 
   it("refuses a contained task's --start before any shell starts, and never runs a start saved for it earlier", async () => {
     const folders = scratchDir("infinitary-page-starts-win-");
-    // The entry is the only way into the task's guest: it would leave this mark, and never runs.
-    const entered = join(folders, "entered");
-    const enter = join(folders, "enter");
-    writeFileSync(enter, `: > ${bashQuote(bashPath(entered))}\n`);
-    const led: number[] = [];
+    // A Windows start asks for its Git Bash right before it starts it, and at no other time:
+    // each ask is a shell that would have started.
+    let launches = 0;
     const starts = new PageStarts({
       folderOf: (taskId) => join(folders, taskId),
-      enterOf: () => enter,
-      jobs: {
-        lead: (...args) => {
-          led.push(args[0]);
-          return windowsJobs.lead(...args);
-        },
-        holdsAll: (...args) => windowsJobs.holdsAll(...args),
-        end: (...args) => windowsJobs.end(...args),
-        started: (...args) => windowsJobs.started(...args),
+      // The task runs in a container or virtual machine: it has an entry into its guest.
+      enterOf: () => join(folders, "enter"),
+      windowsBash: () => {
+        launches += 1;
+        return windowsBash();
       },
     });
     started.push(starts);
-    const children = () =>
-      new Set(
-        (readWindowsTable() ?? [])
-          .filter((row) => row.parent === process.pid)
-          .map((row) => row.pid),
-      );
-    const before = children();
     const port = await freePort();
     const url = `http://127.0.0.1:${port}/`;
-    let reading: "answered" | "refused" = "answered";
+    let reading: "answered" | "refused" = "refused";
     const { browsers, unanswered } = harness({
       starts,
       session: "run-1",
@@ -539,31 +527,29 @@ describe.skipIf(!windows)("a page start's Windows job", () => {
     });
     const ran = join(folders, "ran");
     const ask = { command: `: > ${bashQuote(bashPath(ran))}`, withinSeconds: 60, cwd: folders };
-    // Whether or not its page answers, the open is refused with the way that works.
-    for (const now of ["answered", "refused"] as const) {
+    // Whether or not its page answers, the open starts no shell and is refused with the way that works.
+    for (const now of ["refused", "answered"] as const) {
       reading = now;
       const answer = await browsers.forTask("t1").navigate({ url, start: ask });
+      expect(launches).toBe(0);
       expect(answer.refused).toBe("refused");
       expect(answer.text).toContain("in the background so it outlives your command");
       expect(answer.text).toContain("open the page without --start");
     }
     expect(starts.kept("t1", `http://127.0.0.1:${port}`)).toBeUndefined();
+    // Open on its answering page with no start kept, its card line offers none.
+    await browsers.forTask("t1").navigate({ url });
+    expect(browsers.unstarted("t1")).toBe(false);
     // A start saved for it earlier, before its starts stopped running there.
     starts.keep("t1", startFor(port, ask.command, folders));
-    reading = "answered";
-    await browsers.forTask("t1").navigate({ url });
     browsers.stopByCaptain("t1");
     reading = "refused";
     await browsers.reopen("t1");
     await flush();
+    expect(launches).toBe(0);
     // Its crewmate is woken once, as for a page with no start, never told it ran.
     expect(unanswered).toHaveLength(1);
     expect(unanswered[0]?.unanswered).not.toHaveProperty("start");
-    expect(browsers.unstarted("t1")).toBe(false);
-    // No shell started, so nothing entered the guest and nothing ran here.
-    expect(led).toEqual([]);
-    expect([...children()].filter((pid) => !before.has(pid))).toEqual([]);
-    expect(existsSync(entered)).toBe(false);
     expect(existsSync(ran)).toBe(false);
     expect(existsSync(join(folders, "t1", PAGE_START_LOG))).toBe(false);
   });
