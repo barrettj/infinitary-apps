@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "id": "declined-check-footer",
+      "kind": "fix",
+      "area": "cards",
+      "title": "Declined checks no longer appear as awaiting your approval",
+      "body": "After you decline a check, later cards no longer say it still needs your yes. A new request can ask you about that check again.",
+      "noPicture": "The fix removes one misleading line from later cards.",
+      "noDocsSite": "The existing check approval guidance does not describe this footer's treatment of declined checks.",
+      "provenance": { "origin": "change" }
+    }
+  ],
+  "exclusions": []
+}

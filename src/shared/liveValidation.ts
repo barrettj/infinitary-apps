@@ -774,7 +774,19 @@ export function checksLeftOut(
       scenario.resources !== undefined &&
       !inAsk.has(scenario.id) &&
       !acceptedGap(state, scenario.id) &&
-      !checkApproval(state, scenario, kept),
+      !checkApproval(state, scenario, kept) &&
+      !state.permissions.some(
+        (declined) =>
+          declined.request.kind === "check" &&
+          declined.request.scenario === scenario.id &&
+          declined.state === "declined" &&
+          !state.permissions.some(
+            (later) =>
+              later.request.kind === "check" &&
+              later.request.scenario === scenario.id &&
+              later.at > (declined.answer?.at ?? declined.at),
+          ),
+      ),
   );
 }
 /**

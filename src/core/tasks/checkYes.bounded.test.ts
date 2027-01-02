@@ -221,6 +221,28 @@ describe("a yes to listed checks", () => {
       }
   });
 
+  it("hides a declined check until a new request reopens it", () => {
+    const first = click(
+      { state: planned(PLANNED.map(own)), kept: [] },
+      1,
+      ["claude", "codex"],
+      ["claude"],
+    );
+    expect(checksLeftOut(first.state, [], first.kept).map(({ id }) => id)).toEqual(["tariff"]);
+    const reopened = recordValidation(
+      first.state,
+      { kind: "request", request: { kind: "check", id: "ask-again", head, scenario: "codex" } },
+      { ...ctx, allowances: first.kept, at: 20 },
+    );
+    expect(checksLeftOut(reopened, [], first.kept).map(({ id }) => id)).toEqual([
+      "codex",
+      "tariff",
+    ]);
+    expect(checksLeftOut(reopened, ["ask-again"], first.kept).map(({ id }) => id)).toEqual([
+      "tariff",
+    ]);
+  });
+
   it("stops naming a left-out check once the captain accepts going without its run", () => {
     let state = planned([own("claude"), own("meter")]);
     expect(checksLeftOut(state, [], []).map(({ id }) => id)).toEqual(["claude", "meter"]);
