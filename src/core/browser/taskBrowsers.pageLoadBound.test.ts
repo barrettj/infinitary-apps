@@ -166,6 +166,7 @@ describe("a host step whose page never finishes loading (#1695)", () => {
       starts: {
         keep: () => {},
         kept: () => start,
+        startable: () => true,
         starting: () => false,
         run: async () => {
           answers = true;

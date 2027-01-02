@@ -17,10 +17,12 @@ const OPEN_WITH_START = "open <url> --start '<command>' --within <seconds>";
 
 /**
  * Why a crewmate's `--start` is refused before anything is kept, or none:
- * only for a page this computer serves, from the shell's folder.
+ * only for a page this computer serves, from the shell's folder, in a task
+ * whose start can run here (`PageStarts.startable`).
  */
 export function startRefusal(input: {
   starts: boolean;
+  startable: boolean;
   target: AnswerTarget | undefined;
   asked: NonNullable<BrowserNavigateInput["start"]>;
 }): string | undefined {
@@ -33,6 +35,10 @@ export function startRefusal(input: {
   // i18n-exempt: a command answer served to the crewmate, not shown to a person
   if (!input.asked.cwd)
     return "--start needs the folder your shell is in, which this command did not send.";
+  if (!input.startable) {
+    // i18n-exempt: a command answer served to the crewmate, not shown to a person
+    return "On Windows, Infinitary starts nothing for a page of a task that runs in a container or virtual machine: stopping the browser could not end what the command leaves running there. Start it from your shell, in the background so it outlives your command, and open the page without --start.";
+  }
   return undefined;
 }
 
@@ -66,14 +72,19 @@ export function startAfterOpen(
   return before && !answer.refused ? withNext(answer, before.next) : answer;
 }
 
-/** Whether a page on an address this computer serves has no saved start (emit_card's one line). */
+/** Whether a page on an address this computer serves has no saved start and could have one (emit_card's one line). */
 export function startMissing(
-  starts: Pick<PageStarts, "kept"> | undefined,
+  starts: Pick<PageStarts, "kept" | "startable"> | undefined,
   taskId: string,
   url: string | undefined,
 ): boolean {
   const target = url ? answerTarget(url) : undefined;
-  return starts !== undefined && target !== undefined && !starts.kept(taskId, target.origin);
+  return (
+    starts !== undefined &&
+    target !== undefined &&
+    starts.startable(taskId) &&
+    !starts.kept(taskId, target.origin)
+  );
 }
 
 /**
@@ -86,7 +97,7 @@ export async function startBeforeOpen(input: {
   taskId: string;
   url: string | undefined;
   asked: NonNullable<BrowserNavigateInput["start"]>;
-  starts: Pick<PageStarts, "keep" | "run" | "stopRun"> | undefined;
+  starts: Pick<PageStarts, "keep" | "run" | "stopRun" | "startable"> | undefined;
   probe: AnswerProbe | undefined;
   cancelled?: () => boolean;
   /** Whether the task's browser is open now, whose stop would stop what a start left. */
@@ -94,7 +105,8 @@ export async function startBeforeOpen(input: {
 }): Promise<{ refused: string } | { next: string; started: boolean }> {
   const { asked, starts } = input;
   const target = input.url ? answerTarget(input.url) : undefined;
-  const why = startRefusal({ starts: Boolean(starts), target, asked });
+  const startable = starts?.startable(input.taskId) ?? false;
+  const why = startRefusal({ starts: Boolean(starts), startable, target, asked });
   if (why || !starts || !target || !asked.cwd) return { refused: why ?? "" };
   const start: PageStart = {
     command: asked.command,

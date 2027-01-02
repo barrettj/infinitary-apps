@@ -149,6 +149,7 @@ export type TaskBrowsersOptions = {
     PageStarts,
     | "keep"
     | "kept"
+    | "startable"
     | "starting"
     | "run"
     | "stopRun"

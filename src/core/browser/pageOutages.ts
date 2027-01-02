@@ -69,10 +69,10 @@ export class PageOutages {
       this.core.options.onChange?.(taskId);
     }
     if (!options.wake) return;
-    // A saved start runs first; its crewmate is woken only once it failed.
-    const start = current.failed
-      ? undefined
-      : this.core.options.starts?.kept(taskId, target.origin);
+    // A saved start runs first, where one can run; its crewmate is woken only once it failed.
+    const starts = this.core.options.starts;
+    const start =
+      current.failed || !starts?.startable(taskId) ? undefined : starts.kept(taskId, target.origin);
     if (start) this.startPage(taskId, browser, start, target, current);
     else {
       this.core.options.onUnanswered?.(taskId, {

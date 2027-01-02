@@ -1334,6 +1334,13 @@ The view says so in the line under its row ahead of a stale card's words: `Nothi
 A crewmate may save the command that starts its page with `open <url> --start '<command>' --within <seconds>`, for an address this computer serves (`PageStarts`, `src/core/browser/pageStarts.ts`, which runs it; the browser's own steps around it, which load no process code, are `src/core/browser/pageStartSteps.ts`).
 `--within` goes with `--start`, a whole number of seconds the build may take to answer; it is the crewmate's number, and the host adds no default and no ceiling of its own.
 `--start` for any other address is refused in words, and nothing is kept.
+On Windows, `--start` for a task that runs in a container or virtual machine is refused the same way (`PageStarts.startable`),
+its answer saying to start the server from the shell, in the background, and open the page without `--start`:
+the guest ends what a command started only while the command runs;
+once it exits, what it left keeps its group there with nothing that ends it,
+and the browser holds no handle to that group, so a stop could not end it.
+A start saved for such a task earlier never runs: a press where nothing answers wakes its crewmate as for a page with no start,
+and `emit_card`'s line offers it none.
 The host keeps the command, the folder the command's shell was in, the page's origin and the wait in one owner-only file, `page-start.json`, in the task's own folder on the computer that runs its browser, beside its kept page; one for each task, the newest replacing the last, removed at the task's close, and never part of a card or of a fact a view or phone reads.
 At that open, if the address answers, the start is only kept; if nothing answers, the host runs it at once and opens the page once it answers, and the answer says which happened.
 That wait for the build is outside the task's command queue, so the captain's moves on the browser and every other command still answer within 30 seconds; only the crewmate's open waits, its answer kept for its next command once its shell's limit passes, and the open itself then joins the queue.
@@ -1349,9 +1356,6 @@ and its shell runs the command only once that job holds the shell and every prog
 what the person's environment has bash run before a script's first line (`BASH_ENV`, exported functions, `SHELLOPTS`, `BASHOPTS`) waits too,
 since that shell starts privileged and reads none of it,
 and then runs in a bash of the command's own that reads it all, with none of its values on any command line.
-A task that runs in a container or virtual machine gets no start on Windows, its log saying why:
-the guest keeps what a command started in a group of its own only until the command exits,
-so a stop after that could not end what it left running there.
 That stop ends exactly the programs it started,
 a virtual environment's `python.exe` and the interpreter it starts among them,
 even after the shell that started them exited,
@@ -2736,22 +2740,23 @@ the open with `--start` keeping it and running it when nothing answers,
 only keeping it when something does,
 its wait for the build outside the task's queue so the captain's press answers meanwhile,
 its failure's words and the failed start stopped when no browser is open,
-its refusal off this computer;
+its refusal off this computer and for a task whose start cannot run here, even where its page answers;
 the captain's press running it instead of waking the crewmate and loading the page once it answers,
 once and only while the page is still on that address,
 a failure waking the crewmate once with how it failed,
+a start saved earlier for a task whose start cannot run here never run, its crewmate woken as with none,
 and the build stopped with the browser,
 forgotten at the close and stopped at the quit;
 each turn's begin and end told to the start owner with whether the browser is open again;
 and `emit_card`'s line said for a page this computer serves until a start is saved for it,
-and never for another site or on a computer that keeps no starts.
+and never for another site, for a task whose start cannot run here, or on a computer that keeps no starts.
 `cardActions.browser.test.ts` holds that the crew's turn owner tells the task's browsers when a turn begins and ends, and that `emit_card` puts the card up with that one line.
 `pageStarts.integration.test.ts` runs a start through a real shell:
 the owner-only kept file read again by a new run,
 a loopback server in the saved folder answering and stopped on request,
 a start that exits first with its code,
 a Windows start's command waiting until its shell leads its job and reading no input,
-a contained task's start running nothing there, saying why,
+a contained task's start on Windows running nothing there, saying why, and none counted startable, even with its container closed,
 and running nothing, saying why, where Windows made no job or the job would not hold the shell and all it started,
 what the environment has bash run first waiting for the job, off every command line, and then running in the command's shell,
 its startup file read once where the job holds the shell and never where it does not or the task is contained,

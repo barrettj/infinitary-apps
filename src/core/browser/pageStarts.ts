@@ -130,13 +130,14 @@ const UNHELD =
 
 /**
  * Why a Windows start ran nothing for a task in a container or virtual
- * machine, in its log. The guest keeps what a command started in a group of
- * its own only until the command exits, so a stop after that could not end
- * what it left running there.
+ * machine, in its log (`startable`). The guest ends what a command started
+ * only while the command runs: once it exits, what it left keeps its group
+ * there with nothing that ends it, and the browser holds no handle to that
+ * group, so a stop could not end it.
  */
 // i18n-exempt: a log line served to the crewmate, never shown to a person.
 const CONTAINED =
-  "Infinitary did not run this command: on Windows, stopping the browser could not end what it leaves running inside this task's container or virtual machine. Start it from the task's own shell instead.\n";
+  "Infinitary did not run this command: on Windows, stopping the browser could not end what it leaves running inside this task's container or virtual machine. Start it from your shell, in the background so it outlives your command, and open the page without --start.\n";
 
 /** Why a Windows start ran nothing while the last one's programs run on, in its log. */
 // i18n-exempt: a log line served to the crewmate, never shown to a person.
@@ -205,6 +206,21 @@ export class PageStarts {
     }
   }
 
+  /**
+   * Whether a start can run for this task here: never on Windows for a task
+   * in a container or virtual machine (`CONTAINED`), whether or not it is
+   * open now. Saving, running and the words that offer `--start` all ask it.
+   */
+  startable(taskId: string): boolean {
+    if ((this.options.platform ?? hostPlatform()) !== "win32") return true;
+    try {
+      return this.options.enterOf?.(taskId) === undefined;
+    } catch {
+      // Only a task in a container that is not open now throws.
+      return false;
+    }
+  }
+
   /** Whether a start the host began for this task still runs and waits for its answer. */
   starting(taskId: string): boolean {
     const run = this.running.get(taskId);
@@ -237,11 +253,11 @@ export class PageStarts {
     let child: ChildProcess;
     try {
       mkdirSync(join(log, ".."), { recursive: true, mode: 0o700 });
-      const enter = this.options.enterOf?.(taskId);
-      if (windows && enter) {
+      if (!this.startable(taskId)) {
         writeLog(log, CONTAINED);
         return Promise.resolve({ kind: "failed", exit: null, log });
       }
+      const enter = this.options.enterOf?.(taskId);
       const sh = windows ? (this.options.windowsBash ?? windowsBash)() : (enter ?? "/bin/sh");
       if (!sh) return Promise.resolve({ kind: "failed", exit: 127, log });
       const fd = openSync(log, "a", 0o600);

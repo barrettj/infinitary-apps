@@ -16,6 +16,8 @@ import type { TaskBrowsersOptions } from "./taskBrowsers";
 
 type StartsStandIn = NonNullable<TaskBrowsersOptions["starts"]> & {
   saved: Map<string, PageStart>;
+  /** Tasks whose start cannot run here, as a contained task's on Windows. */
+  unstartable: Set<string>;
   runs: {
     taskId: string;
     start: PageStart;
@@ -30,8 +32,10 @@ function startsStandIn(): StartsStandIn {
   const waiting = new Set<string>();
   const runs: StartsStandIn["runs"] = [];
   const calls: string[] = [];
+  const unstartable = new Set<string>();
   return {
     saved,
+    unstartable,
     runs,
     calls,
     keep: (taskId, start) => {
@@ -41,6 +45,7 @@ function startsStandIn(): StartsStandIn {
       const start = saved.get(taskId);
       return start?.origin === origin ? start : undefined;
     },
+    startable: (taskId) => !unstartable.has(taskId),
     starting: (taskId) => waiting.has(taskId),
     run: (taskId, start) => {
       // A start still waiting is shared, as PageStarts shares it.
@@ -165,6 +170,25 @@ describe("a crewmate's open with --start", () => {
     expect(pages).toEqual([]);
   });
 
+  it("refuses --start for a task whose start cannot run here, keeping nothing and promising no start, even where its page answers", async () => {
+    for (const reading of ["answered", "refused"] as const) {
+      const starts = startsStandIn();
+      starts.unstartable.add("t1");
+      const { browsers, pages } = harness({ starts, probe: async () => reading });
+      const answer = await browsers
+        .forTask("t1")
+        .navigate({ url: "http://localhost:5173/", start: START });
+      expect(answer.refused).toBe("refused");
+      // The way that works: the crewmate starts it and opens the page itself.
+      expect(answer.text).toContain("in the background so it outlives your command");
+      expect(answer.text).toContain("open the page without --start");
+      expect(answer.text).not.toContain("Saved your --start command");
+      expect(starts.saved.size).toBe(0);
+      expect(starts.runs).toEqual([]);
+      expect(pages).toEqual([]);
+    }
+  });
+
   it("refuses --start on a computer that keeps no starts", async () => {
     const { browsers } = harness();
     const answer = await browsers
@@ -186,6 +210,14 @@ describe("emit_card's line for a served page with no saved start", () => {
     await browsers.forTask("t1").navigate({ url: "http://localhost:4000/" });
     expect(browsers.unstarted("t1")).toBe(true);
     await browsers.forTask("t1").navigate({ url: "https://example.com/" });
+    expect(browsers.unstarted("t1")).toBe(false);
+  });
+
+  it("is never said for a task whose start cannot run here", async () => {
+    const starts = startsStandIn();
+    starts.unstartable.add("t1");
+    const { browsers } = harness({ starts, probe: async () => "answered" });
+    await browsers.forTask("t1").navigate({ url: "http://localhost:5173/" });
     expect(browsers.unstarted("t1")).toBe(false);
   });
 
@@ -279,6 +311,25 @@ describe("the captain's press on a page with a saved start", () => {
       "page-unanswered:run-1:t1:1",
       "page-unanswered:run-1:t1:1",
     ]);
+  });
+
+  it("runs no start saved earlier for a task whose start cannot run here, and wakes the crewmate without saying it ran", async () => {
+    const { browsers, starts, unanswered } = await stoppedBuild();
+    starts.unstartable.add("t1");
+    await browsers.reopen("t1");
+    await flush();
+    expect(starts.runs).toEqual([]);
+    expect(unanswered).toEqual([
+      {
+        taskId: "t1",
+        unanswered: {
+          site: "localhost:5173",
+          url: "http://localhost:5173/settings",
+          once: "page-unanswered:run-1:t1:1",
+        },
+      },
+    ]);
+    expect(browsers.fact("t1")).not.toHaveProperty("starting");
   });
 
   it("tells the start owner of each turn, and whether the browser is open again at its end", async () => {

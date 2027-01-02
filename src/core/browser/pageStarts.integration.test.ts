@@ -316,6 +316,26 @@ describe("a page's saved start", () => {
     expect(readFileSync(log, "utf8")).toContain("Infinitary did not run this command");
     // No shell started, so nothing entered the container.
     expect(led).toBe(false);
+    // Saving and the words that offer --start ask the same: so does a container not open now.
+    expect(starts.startable("t1")).toBe(false);
+    const closed = new PageStarts({
+      folderOf: (taskId) => join(folders, taskId),
+      platform: "win32",
+      enterOf: () => {
+        throw new Error("not open");
+      },
+    });
+    expect(closed.startable("t1")).toBe(false);
+    expect(new PageStarts({ folderOf: () => folders, platform: "win32" }).startable("t1")).toBe(
+      true,
+    );
+    expect(
+      new PageStarts({
+        folderOf: () => folders,
+        platform: "linux",
+        enterOf: () => enter,
+      }).startable("t1"),
+    ).toBe(true);
     expect(starts.starting("t1")).toBe(false);
     expect(existsSync(entered)).toBe(false);
   });
