@@ -2044,7 +2044,10 @@ The click approves exactly the ticked checks, keeps one yes listing them and rec
 Each row is a question of its own (`checkRowField`), so a list asked again keeps the captain's untick on a check that did not change, and a changed or added check arrives ticked.
 A card holds checks, gaps or an effect, never a mix, and a list's card carries no script or field of its own, so the ticks are the captain's alone.
 A card's words name only the checks its request lists; the host never reads those words.
-Instead the panel and `emit_card`'s answer name each planned check left out: one that declares what it uses, holds no yes the captain keeps now, has no gap the captain accepted and was not declined at its current resources and cost without a later request (`checksLeftOut`).
+Instead the panel and `emit_card`'s answer name each planned check left out:
+one that declares what it uses,
+holds no yes the captain keeps now,
+has no gap the captain accepted and was not declined at its current resources and cost without a later request (`checksLeftOut`).
 Naming them informs and refuses nothing.
 A computer still on a version without `checks` asks about one check per card, and one that has them refuses the list, in words saying so, while the first mate's computer is on such a version.
 A card that already asks the captain which account, model or option to use carries the check request on its default action, so the captain's pick or written-in answer with that click approves it, with no separate approval card.
